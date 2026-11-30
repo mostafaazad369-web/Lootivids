@@ -243,7 +243,7 @@ private fun UserAccountPanel(
                             busy = false; val data = runCatching { JSONObject(payload) }.getOrNull()
                             val authToken = data?.optString("token")?.takeIf { it.isNotBlank() }
                             if (status in 200..299 && authToken != null) {
-                                onAuthenticated(authToken, data.optJSONObject("user")?.optString("username") ?: username.trim())
+                                onAuthenticated(authToken, data?.optJSONObject("user")?.optString("username") ?: username.trim())
                                 password = ""
                             } else error = data?.optString("error")?.takeIf { it.isNotBlank() } ?: "ورود یا ثبت‌نام ناموفق بود."
                         }
