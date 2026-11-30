@@ -1,5 +1,6 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { closeDatabase } from "../src/database.js";
 
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-characters";
 const { app } = await import("../src/server.js");
@@ -43,3 +44,5 @@ test("access codes are bound to account, expire after seven days and are single-
   assert.equal(repeated.status, 400);
   await repeated.text();
 });
+
+after(async () => { await closeDatabase(); });
