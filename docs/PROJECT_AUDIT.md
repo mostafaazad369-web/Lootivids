@@ -46,13 +46,13 @@ Active development branch: development/looti-player-rebuild
 - Admin JWT revocation is not implemented. Logout/automatic lock discards the client copy; a copied token remains valid until its 30-minute expiry.
 - User accounts and access codes now use PostgreSQL tables created by the versioned migration `backend/migrations/001_initial.sql`. Passwords remain bcrypt hashes; access codes are stored as SHA-256 digests and redeemed with a conditional database update inside a transaction, preventing concurrent reuse. `DATABASE_URL` is mandatory and production startup refuses a missing/non-PostgreSQL database URL. Backups, restore drills, migration rollback strategy and managed-database operations are still required before production.
 - Admin media APIs exist for film/series/season/episode CRUD and the Android dashboard currently manages film/series only. The Android season/episode editor, public catalogue delivery, user entitlement checks for playback, media-source proxy/signing, chat, Telegram, analytics, push notifications and download management are not implemented.
-- The home catalogue contains sample UI entries; it is not a real backend catalogue and must not be represented as production content.
+- The home catalogue still contains sample UI entries; it is not yet a real backend feed and must not be represented as production content.
 - The current player UI accepts direct HTTPS media URLs only. HLS playback dependency is present, but playback of actual authorized test streams, DASH, VLC and WebView source handling have not been verified.
 
 ## Build and test evidence
 
 - The earlier baseline commit `36414196caf4de4f793f76c41d3ca806887eea0e` has a successful Android debug workflow.
-- The backend workflow now provisions PostgreSQL 16 and runs the API tests against it. The result for the latest commit must be checked before declaring this slice green.
+- The backend workflow provisions PostgreSQL 16 and runs the API tests against it, including protected admin CRUD, public access-code gating and movie/episode stream-source visibility. The result for the latest commit must be checked before declaring this slice green.
 - No physical-device test, release build, release-signature verification, database integration test, or production security assessment has been performed.
 
 ## Required inputs / blockers
