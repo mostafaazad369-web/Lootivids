@@ -9,7 +9,8 @@ Persian-first Android media player and API, built inside the existing Lootivids 
 - Express API scaffold: user registration/login, signed sessions, server-verified admin password session, admin-only overview and seven-day access-code issuance.
 - Admin entry is intentionally absent from public navigation. A long-press on the LOOTI wordmark opens the password prompt; management UI is shown only after the backend returns a signed admin session.
 - The admin token is held in memory only, expires after 30 minutes, and is discarded on logout, automatic lock, or app process termination. Admin API calls independently enforce the server-side role.
-- The hidden admin screen now reads and manages film/series entries (create, publish/unpublish, delete) through the protected PostgreSQL-backed catalog API. Backend CRUD routes also cover seasons and episodes; the Android season/episode editor is not yet connected.
+- The hidden admin screen now reads and manages film/series entries (create, publish/unpublish, delete) through the protected PostgreSQL-backed catalog API. Movie sources are HTTPS-only. Backend CRUD routes also cover seasons and episodes; the Android season/episode editor is not yet connected.
+- `GET /api/catalog` requires a signed-in user and an activated access code. It returns published titles and their HTTPS stream sources only to entitled accounts.
 - PostgreSQL-backed API for registration/login, signed sessions, admin-only overview and single-use access codes; schema is applied through versioned SQL migrations.
 - Backend tests use Node's built-in test runner and PostgreSQL 16 in CI, including account persistence across API restarts.
 
