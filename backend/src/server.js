@@ -34,6 +34,34 @@ const adminLimiter = rateLimit({
 });
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
+app.get("/api/catalog", requireAuth, asyncRoute(async (req, res) => {
+  const account = await pool.query("SELECT access_granted FROM users WHERE id = $1", [req.auth.sub]);
+  if (!account.rowCount) return res.status(401).json({ error: "حساب کاربری پیدا نشد" });
+  if (!account.rows[0].access_granted) {
+    return res.status(403).json({ error: "برای مشاهده و پخش کاتالوگ، ابتدا کد دسترسی معتبر را فعال کنید" });
+  }
+
+  const [media, seasons, episodes] = await Promise.all([
+    pool.query(
+      "SELECT id, kind, title, synopsis, poster_url, backdrop_url, stream_url, release_year FROM media_items WHERE published = TRUE ORDER BY created_at DESC"
+    ),
+    pool.query(
+      `SELECT s.id, s.series_id, s.season_number, s.title
+       FROM seasons s JOIN media_items m ON m.id = s.series_id
+       WHERE m.published = TRUE ORDER BY s.series_id, s.season_number`
+    ),
+    pool.query(
+      `SELECT e.id, e.season_id, e.episode_number, e.title, e.synopsis, e.duration_seconds, e.stream_url
+       FROM episodes e
+       JOIN seasons s ON s.id = e.season_id
+       JOIN media_items m ON m.id = s.series_id
+       WHERE e.published = TRUE AND m.published = TRUE
+       ORDER BY e.season_id, e.episode_number`
+    )
+  ]);
+  res.json({ items: media.rows, seasons: seasons.rows, episodes: episodes.rows });
+}));
+
 app.use("/api/admin/catalog", catalogRouter);
 
 app.get("/health", asyncRoute(async (_req, res) => {
