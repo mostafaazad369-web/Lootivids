@@ -31,7 +31,7 @@ Active development branch: development/looti-player-rebuild
 1. Configured the Android API origin through the Gradle property `lootiApiBaseUrl`; it is a non-secret endpoint setting, not a credential.
 2. Added an intentionally hidden admin entry gesture (long-press on the LOOTI wordmark). No admin link or management control is included in public navigation.
 3. Added a password prompt that sends the password only to the configured HTTPS backend endpoint `POST /api/admin/session`. No admin password is embedded in the APK.
-4. The management screen is entered only after a successful server response containing a signed token. The token is held in memory and discarded on logout/process termination.
+4. The management screen is entered only after a successful server response containing a signed token. The admin token expires after 30 minutes, is held in memory and discarded on logout, automatic lock or process termination.
 5. The management screen fetches the real values from `GET /api/admin/overview`; it does not fabricate content-management functions that the API does not provide.
 6. Added automated API tests for wrong/correct admin passwords and rejection of ordinary user tokens from admin overview.
 7. Updated this report and README with the actual current limitations.
@@ -39,7 +39,7 @@ Active development branch: development/looti-player-rebuild
 ## Security notes and known limitations
 
 - Hiding management UI is only a presentation rule. Backend authorization is independently enforced by `requireAuth` and `requireAdmin`.
-- Admin JWT revocation is not implemented. Logout discards the client copy, but an already issued token remains valid until expiry.
+- Admin JWT revocation is not implemented. Logout/automatic lock discards the client copy; a copied token remains valid until its 30-minute expiry.
 - User and access-code records currently reside in process memory and are lost on API restart. A durable database, migrations, backup/restore and transactional access-code issuance are required before production.
 - Admin overview currently exposes only the counts supported by the existing API. Full admin CRUD, content catalogue APIs, media-source validation, private catalogue authorization, chat, Telegram, analytics, push notifications and download management are not implemented.
 - The home catalogue contains sample UI entries; it is not a real backend catalogue and must not be represented as production content.
