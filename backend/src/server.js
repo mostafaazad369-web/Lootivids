@@ -2,12 +2,12 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import bcrypt from "bcryptjs";
-import {randomUUID,randomInt} from "node:crypto";
+import {randomUUID,randomInt,createHash} from "node:crypto";
 import {z} from "zod";
 import rateLimit from "express-rate-limit";
 import {requireAuth,requireAdmin,signUser} from "./security.js";
 const app=express();app.disable("x-powered-by");app.use(helmet());app.use(cors({origin:process.env.CORS_ORIGIN?process.env.CORS_ORIGIN.split(","):false}));app.use(express.json({limit:"32kb"}));
-const users=new Map(),codes=new Map();
+const users=new Map(),codes=new Map();\nconst codeDigest=(value)=>createHash("sha256").update(value).digest("hex");
 const credentials=z.object({username:z.string().min(3).max(64),password:z.string().min(8).max(200)});
 const authLimiter=rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"تعداد تلاش‌ها بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید"}});
 const adminLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"تعداد تلاش‌های مدیر بیش از حد مجاز است"}});
@@ -17,7 +17,7 @@ app.post("/api/auth/login",authLimiter,(req,res)=>{const p=credentials.safeParse
 // Admin password is verified server-side; clients cannot grant themselves an admin role.
 app.post("/api/admin/session",adminLimiter,(req,res)=>{const p=z.object({password:z.string().min(12).max(200)}).safeParse(req.body);const hash=process.env.ADMIN_PASSWORD_HASH;if(!p.success||!hash||!bcrypt.compareSync(p.data.password,hash))return res.status(401).json({error:"ورود مدیر ناموفق بود"});return res.json({token:signUser({id:"configured-admin",role:"admin"}),expiresIn:"12h"});});
 app.get("/api/admin/overview",requireAuth,requireAdmin,(_req,res)=>res.json({users:users.size,activeCodes:[...codes.values()].filter(c=>c.expiresAt>Date.now()).length}));
-app.post("/api/admin/access-codes",requireAuth,requireAdmin,(req,res)=>{const p=z.string().min(3).max(64).safeParse(req.body?.username);if(!p.success)return res.status(400).json({error:"نام کاربری معتبر نیست"});const code=String(randomInt(100000,1000000));const record={username:p.data.toLowerCase(),expiresAt:Date.now()+7*86400000};codes.set(code,record);return res.status(201).json({code,expiresAt:new Date(record.expiresAt).toISOString()});});
+app.post("/api/admin/access-codes",requireAuth,requireAdmin,(req,res)=>{const p=z.string().min(3).max(64).safeParse(req.body?.username);if(!p.success)return res.status(400).json({error:"نام کاربری معتبر نیست"});const code=String(randomInt(100000,1000000));const record={username:p.data.toLowerCase(),expiresAt:Date.now()+7*86400000};codes.set(codeDigest(code),{...record,usedAt:null});return res.status(201).json({code,expiresAt:new Date(record.expiresAt).toISOString()});});\napp.post("/api/access-codes/redeem",requireAuth,authLimiter,(req,res)=>{const p=z.string().regex(/^\\d{6}$/).safeParse(req.body?.code);if(!p.success)return res.status(400).json({error:"کد دسترسی معتبر نیست"});const record=codes.get(codeDigest(p.data));if(!record||record.usedAt||record.expiresAt<=Date.now()||record.username!==req.auth.username)return res.status(400).json({error:"کد نامعتبر، منقضی یا قبلاً استفاده‌شده است"});record.usedAt=Date.now();const user=[...users.values()].find(x=>x.id===req.auth.sub);if(!user)return res.status(404).json({error:"کاربر پیدا نشد"});user.accessGranted=true;return res.json({success:true,accessGranted:true});});
 app.use((err,_req,res,_next)=>{console.error("API error",err.message);res.status(500).json({error:"خطای داخلی سرور"});});
 if(process.env.NODE_ENV!=="test")app.listen(Number(process.env.PORT||8080),()=>console.log("Looti API listening"));
 export {app};
