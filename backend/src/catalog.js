@@ -49,7 +49,7 @@ router.get("/", asyncRoute(async (_req, res) => {
   const [media, seasons, episodes] = await Promise.all([
     pool.query("SELECT * FROM media_items ORDER BY created_at DESC"),
     pool.query("SELECT * FROM seasons ORDER BY series_id, season_number"),
-    pool.query("SELECT id, season_id, episode_number, title, synopsis, duration_seconds, published, created_at, updated_at FROM episodes ORDER BY season_id, episode_number")
+    pool.query("SELECT * FROM episodes ORDER BY season_id, episode_number")
   ]);
   res.json({ items: media.rows, seasons: seasons.rows, episodes: episodes.rows });
 }));
