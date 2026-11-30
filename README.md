@@ -9,7 +9,8 @@ Persian-first Android media player and API, built inside the existing Lootivids 
 - Express API scaffold: user registration/login, signed sessions, server-verified admin password session, admin-only overview and seven-day access-code issuance.
 - Admin entry is intentionally absent from public navigation. A long-press on the LOOTI wordmark opens the password prompt; management UI is shown only after the backend returns a signed admin session.
 - The admin token is held in memory only, expires after 30 minutes, and is discarded on logout, automatic lock, or app process termination. Admin API calls independently enforce the server-side role.
-- Backend tests use Node's built-in test runner, including admin password and role-boundary tests.
+- PostgreSQL-backed API for registration/login, signed sessions, admin-only overview and single-use access codes; schema is applied through versioned SQL migrations.
+- Backend tests use Node's built-in test runner and PostgreSQL 16 in CI, including account persistence across API restarts.
 
 ## Build and configuration
 
@@ -25,16 +26,18 @@ Set the HTTPS API origin at build time (do not put secrets here):
 gradle -PlootiApiBaseUrl=https://api.your-domain.example assembleDebug
 ```
 
-Backend:
+Backend requires PostgreSQL. Create a database, set the environment, then run:
 
 ```bash
 cd backend
 npm install
+export DATABASE_URL=postgresql://user:password@localhost:5432/looti
+export JWT_SECRET='replace-with-at-least-32-random-characters'
 npm test
 npm start
 ```
 
-Configure environment variables from `backend/.env.example`. `ADMIN_PASSWORD_HASH` must be a bcrypt hash generated outside the Android app. `JWT_SECRET` must be a random secret of at least 32 characters. Keep production secrets in the deployment secret manager.
+The API applies the versioned SQL migration at startup. `DATABASE_URL` is mandatory; production must use PostgreSQL. Set `DATABASE_SSL=true` when the database provider requires verified TLS. Configure `ADMIN_PASSWORD_HASH` as a bcrypt hash generated outside the Android app. Keep production secrets in the deployment secret manager.
 
 ## Identity and release safety
 
@@ -44,6 +47,6 @@ The repository contained no previous Android project, application ID or signing 
 
 The admin password is verified by `POST /api/admin/session`; the app never contains the password or an admin secret. Every admin endpoint independently checks a verified signed token with role=admin. Hiding a button is not authorization.
 
-The current admin screen displays only the real values returned by the existing overview endpoint. Content management, persistent database storage, token revocation, durable access-code records, audit logging, migrations, production deployment hardening and full rate-limit strategy remain outstanding. User and access-code records currently reside in process memory and are lost when the API restarts. Do not deploy this API for real users until durable storage and operational controls are implemented.
+The current admin screen displays only the real values returned by the existing overview endpoint. Full content management, token revocation, administrative audit logging, backup/restore drills, migration rollback procedures, production deployment hardening and a distributed rate-limit strategy remain outstanding. Account and access-code records are stored in PostgreSQL; access-code redemption uses a transactional conditional update. Do not deploy for real users until database backups, monitoring and operational controls are configured.
 
 The catalogue currently contains UI-only sample entries; they are not a production content feed and must be replaced by backend catalogue APIs before acceptance.
