@@ -21,10 +21,10 @@ Active development branch: development/looti-player-rebuild
 
 ## Current code inventory
 
-- Android: Kotlin, Jetpack Compose, Persian RTL scaffold, Media3 ExoPlayer dependency and HTTPS direct-source playback UI.
+- Android: Kotlin, Jetpack Compose, Persian RTL UI, user registration/login, six-digit access-code redemption, live entitlement-gated catalogue loading and Media3 playback of authorized HTTPS movie sources.
 - Backend: Node.js/Express API with registration/login, signed JWT sessions, server-side bcrypt admin-password verification, admin overview, seven-day single-use access codes and protected media catalog CRUD for films, series, seasons and episodes.
 - Database: PostgreSQL migrations `001_initial` and `002_media_catalog`; media hierarchy uses foreign keys, uniqueness constraints, publication flags and HTTPS-only episode stream URL validation.
-- Android admin: hidden password-gated dashboard supports creating films/series, publishing/unpublishing and deleting catalog entries. Season/episode management endpoints exist but their Android editor remains pending.
+- Android admin: hidden password-gated dashboard supports creating films/series, publishing/unpublishing and deleting catalog entries. Season/episode management endpoints exist but their Android editor remains pending. The regular user interface no longer relies on bundled sample-film records.
 - Tests: Node built-in test runner covering signed token guards, access-code binding/single-use/expiry window, admin session role boundaries and account login after an API restart. CI provisions PostgreSQL 16 for these tests.
 - CI: GitHub Actions workflows for Android debug APK and backend tests.
 
@@ -37,8 +37,11 @@ Active development branch: development/looti-player-rebuild
 5. The management screen fetches real overview and catalog data from protected APIs and supports film/series creation, publication toggles and deletion.
 6. Added the versioned `002_media_catalog` migration and admin-only CRUD endpoints for media items, seasons and episodes. Episode stream URLs are returned only from the admin catalog endpoint.
 7. Added an integration test covering ordinary-user denial, series/season/episode creation, admin-only stream URL visibility, publication updates and cascading deletion.
-6. Added automated API tests for wrong/correct admin passwords and rejection of ordinary user tokens from admin overview.
-7. Updated this report and README with the actual current limitations.
+8. Connected Android registration/login and six-digit access-code redemption to the backend.
+9. Replaced the sample home catalogue with authenticated `GET /api/catalog` data and wired published movie HTTPS sources into Media3 playback.
+10. Added client-side handling for missing entitlements, expired sessions, and logout; user tokens remain memory-only.
+11. Added automated API tests for wrong/correct admin passwords and rejection of ordinary user tokens from admin overview.
+12. Updated this report and README with the actual current limitations.
 
 ## Security notes and known limitations
 
@@ -46,8 +49,8 @@ Active development branch: development/looti-player-rebuild
 - Admin JWT revocation is not implemented. Logout/automatic lock discards the client copy; a copied token remains valid until its 30-minute expiry.
 - User accounts and access codes now use PostgreSQL tables created by the versioned migration `backend/migrations/001_initial.sql`. Passwords remain bcrypt hashes; access codes are stored as SHA-256 digests and redeemed with a conditional database update inside a transaction, preventing concurrent reuse. `DATABASE_URL` is mandatory and production startup refuses a missing/non-PostgreSQL database URL. Backups, restore drills, migration rollback strategy and managed-database operations are still required before production.
 - Admin media APIs exist for film/series/season/episode CRUD and the Android dashboard currently manages film/series only. The Android season/episode editor, public catalogue delivery, user entitlement checks for playback, media-source proxy/signing, chat, Telegram, analytics, push notifications and download management are not implemented.
-- The home catalogue still contains sample UI entries; it is not yet a real backend feed and must not be represented as production content.
-- The current player UI accepts direct HTTPS media URLs only. HLS playback dependency is present, but playback of actual authorized test streams, DASH, VLC and WebView source handling have not been verified.
+- The home/search catalogue now reads the backend feed. Series are displayed as catalogue entries, but season/episode browsing and series playback remain incomplete.
+- The current player consumes the HTTPS stream URL returned by the entitled catalogue API and starts Media3 playback. Playback of real authorized test streams, HLS edge cases, DASH, VLC and WebView source handling have not yet been verified. User tokens are memory-only and do not survive process termination.
 
 ## Build and test evidence
 
@@ -67,7 +70,7 @@ Active development branch: development/looti-player-rebuild
 ## Next implementation priorities
 
 1. Make CI green on the latest development commit and fix any compile/test failures.
-2. Connect Android season/episode editing and the public home/search/detail experience to published catalogue APIs; remove sample catalogue entries.
+2. Complete Android season/episode editing and series detail/episode navigation using the published catalogue API.
 3. Add user entitlement checks and secure media delivery for private content before exposing playback URLs.
 4. Add migration rollback/forward-compatibility checks, database backup/restore procedures and production connection monitoring.
 5. Add VLC and validate Media3/VLC with authorized media test fixtures.
