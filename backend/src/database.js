@@ -1,11 +1,12 @@
 import pg from "pg";
+import { readFile } from "node:fs/promises";
 
 const { Pool } = pg;
 const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error("DATABASE_URL is required; configure PostgreSQL before starting Looti API");
 }
-if (process.env.NODE_ENV === "production" && !connectionString.startsWith("postgres://") && !connectionString.startsWith("postgresql://")) {
+if (process.env.NODE_ENV === "production" && !/^postgres(?:ql)?:\\/\\//.test(connectionString)) {
   throw new Error("Production DATABASE_URL must use PostgreSQL");
 }
 
@@ -19,24 +20,29 @@ export const pool = new Pool({
 
 export async function initializeDatabase() {
   await pool.query(`
-    CREATE TABLE IF NOT EXISTS users (
-      id UUID PRIMARY KEY,
-      username VARCHAR(64) NOT NULL UNIQUE,
-      password_hash TEXT NOT NULL,
-      role VARCHAR(16) NOT NULL DEFAULT 'user' CHECK (role IN ('user')),
-      access_granted BOOLEAN NOT NULL DEFAULT FALSE,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE TABLE IF NOT EXISTS access_codes (
-      code_hash CHAR(64) PRIMARY KEY,
-      username VARCHAR(64) NOT NULL REFERENCES users(username) ON DELETE CASCADE,
-      expires_at TIMESTAMPTZ NOT NULL,
-      used_at TIMESTAMPTZ,
-      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    );
-    CREATE INDEX IF NOT EXISTS access_codes_expiry_idx ON access_codes(expires_at) WHERE used_at IS NULL;
-    CREATE INDEX IF NOT EXISTS users_created_at_idx ON users(created_at DESC);
+    CREATE TABLE IF NOT EXISTS schema_migrations (
+      version VARCHAR(128) PRIMARY KEY,
+      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    )
   `);
+  const version = "001_initial";
+  const applied = await pool.query("SELECT 1 FROM schema_migrations WHERE version = $1", [version]);
+  if (applied.rowCount) return;
+
+  const migration = await readFile(new URL("../migrations/001_initial.sql", import.meta.url), "utf8");
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(migration);
+    await client.query("INSERT INTO schema_migrations (version) VALUES ($1)", [version]);
+    await client.query("COMMIT");
+  } catch (error) {
+    await client.query("ROLLBACK");
+    // Another API instance may have applied the same migration concurrently.
+    if (error.code !== "42P07" && error.code !== "23505") throw error;
+  } finally {
+    client.release();
+  }
 }
 
 export async function closeDatabase() {
