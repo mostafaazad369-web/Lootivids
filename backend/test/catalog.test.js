@@ -64,7 +64,15 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
     title: "Season One"
   }, token);
   assert.equal(seasonResponse.status, 201);
-  const { season } = await seasonResponse.json();
+  let { season } = await seasonResponse.json();
+  const seasonUpdate = await patch(`/api/admin/catalog/seasons/${season.id}`, {
+    season_number: 2,
+    title: "Season Two"
+  }, token);
+  assert.equal(seasonUpdate.status, 200);
+  season = (await seasonUpdate.json()).season;
+  assert.equal(season.season_number, 2);
+  assert.equal(season.title, "Season Two");
 
   const insecureMovie = await post("/api/admin/catalog", {
     kind: "movie",
@@ -80,8 +88,21 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
     stream_url: "https://media.example.test/pilot.m3u8"
   }, token);
   assert.equal(episodeResponse.status, 201);
-  const { episode } = await episodeResponse.json();
+  let { episode } = await episodeResponse.json();
   assert.equal(episode.title, "Pilot");
+  assert.equal(Object.hasOwn(episode, "stream_url"), false);
+  const episodeUpdate = await patch(`/api/admin/catalog/episodes/${episode.id}`, {
+    episode_number: 2,
+    title: "Pilot Updated",
+    duration_seconds: 1800,
+    published: true
+  }, token);
+  assert.equal(episodeUpdate.status, 200);
+  episode = (await episodeUpdate.json()).episode;
+  assert.equal(episode.episode_number, 2);
+  assert.equal(episode.title, "Pilot Updated");
+  assert.equal(episode.duration_seconds, 1800);
+  assert.equal(episode.published, true);
   assert.equal(Object.hasOwn(episode, "stream_url"), false);
 
   const listed = await fetch(base + "/api/admin/catalog", {
@@ -91,7 +112,8 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   const catalog = await listed.json();
   assert.ok(catalog.items.some((entry) => entry.id === item.id));
   assert.ok(catalog.seasons.some((entry) => entry.id === season.id));
-  assert.ok(catalog.episodes.some((entry) => entry.id === episode.id && entry.stream_url === "https://media.example.test/pilot.m3u8"));
+  assert.ok(catalog.episodes.some((entry) => entry.id === episode.id &&
+    entry.title === "Pilot Updated" && entry.stream_url === "https://media.example.test/pilot.m3u8"));
 
   const updated = await patch(`/api/admin/catalog/${item.id}`, { published: true }, token);
   assert.equal(updated.status, 200);
@@ -113,7 +135,24 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   const publicCatalog = await publicCatalogResponse.json();
   assert.ok(publicCatalog.items.some((entry) => entry.id === movie.id && entry.stream_url === "https://media.example.test/movie.m3u8"));
   assert.equal(publicCatalog.items.some((entry) => entry.id === item.id), true);
-  assert.equal(publicCatalog.episodes.some((entry) => entry.id === episode.id), false);
+  assert.equal(publicCatalog.episodes.some((entry) => entry.id === episode.id && entry.published), true);
+  await patch(`/api/admin/catalog/episodes/${episode.id}`, { published: false }, token);
+  const unpublishedCatalogResponse = await fetch(base + "/api/catalog", {
+    headers: { authorization: `Bearer ${ordinary.token}` }
+  });
+  const unpublishedCatalog = await unpublishedCatalogResponse.json();
+  assert.equal(unpublishedCatalog.episodes.some((entry) => entry.id === episode.id), false);
+
+  const extraSeasonResponse = await post("/api/admin/catalog/seasons", {
+    series_id: item.id, season_number: 3, title: "Temporary"
+  }, token);
+  assert.equal(extraSeasonResponse.status, 201);
+  const extraSeason = (await extraSeasonResponse.json()).season;
+  assert.equal((await del(`/api/admin/catalog/seasons/${extraSeason.id}`, token)).status, 200);
+  const afterSeasonDelete = await fetch(base + "/api/admin/catalog", {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  assert.equal((await afterSeasonDelete.json()).seasons.some((entry) => entry.id === extraSeason.id), false);
 
   const removed = await del(`/api/admin/catalog/${item.id}`, token);
   assert.equal(removed.status, 200);
