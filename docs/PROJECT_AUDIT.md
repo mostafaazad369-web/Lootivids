@@ -23,7 +23,7 @@ Active development branch: development/looti-player-rebuild
 
 - Android: Kotlin, Jetpack Compose, Persian RTL scaffold, Media3 ExoPlayer dependency and HTTPS direct-source playback UI.
 - Backend: Node.js/Express API with registration/login, signed JWT sessions, server-side bcrypt admin-password verification, admin overview and seven-day single-use access-code issuance.
-- Tests: Node built-in test runner covering signed token guards, access-code binding/single-use/expiry window and admin session role boundaries.
+- Tests: Node built-in test runner covering signed token guards, access-code binding/single-use/expiry window, admin session role boundaries and account login after an API restart. CI provisions PostgreSQL 16 for these tests.
 - CI: GitHub Actions workflows for Android debug APK and backend tests.
 
 ## Work completed in this development slice
@@ -40,7 +40,7 @@ Active development branch: development/looti-player-rebuild
 
 - Hiding management UI is only a presentation rule. Backend authorization is independently enforced by `requireAuth` and `requireAdmin`.
 - Admin JWT revocation is not implemented. Logout/automatic lock discards the client copy; a copied token remains valid until its 30-minute expiry.
-- User and access-code records currently reside in process memory and are lost on API restart. A durable database, migrations, backup/restore and transactional access-code issuance are required before production.
+- User accounts and access codes now use PostgreSQL tables created by the versioned migration `backend/migrations/001_initial.sql`. Passwords remain bcrypt hashes; access codes are stored as SHA-256 digests and redeemed with a conditional database update inside a transaction, preventing concurrent reuse. `DATABASE_URL` is mandatory and production startup refuses a missing/non-PostgreSQL database URL. Backups, restore drills, migration rollback strategy and managed-database operations are still required before production.
 - Admin overview currently exposes only the counts supported by the existing API. Full admin CRUD, content catalogue APIs, media-source validation, private catalogue authorization, chat, Telegram, analytics, push notifications and download management are not implemented.
 - The home catalogue contains sample UI entries; it is not a real backend catalogue and must not be represented as production content.
 - The current player UI accepts direct HTTPS media URLs only. HLS playback dependency is present, but playback of actual authorized test streams, DASH, VLC and WebView source handling have not been verified.
@@ -48,7 +48,7 @@ Active development branch: development/looti-player-rebuild
 ## Build and test evidence
 
 - The earlier baseline commit `36414196caf4de4f793f76c41d3ca806887eea0e` has a successful Android debug workflow.
-- New Android and backend workflows were triggered by the latest development commits; their final outcomes must be checked before declaring this slice green.
+- The backend workflow now provisions PostgreSQL 16 and runs the API tests against it. The result for the latest commit must be checked before declaring this slice green.
 - No physical-device test, release build, release-signature verification, database integration test, or production security assessment has been performed.
 
 ## Required inputs / blockers
@@ -63,7 +63,7 @@ Active development branch: development/looti-player-rebuild
 ## Next implementation priorities
 
 1. Make CI green on the latest development commit and fix any compile/test failures.
-2. Replace in-memory user/code storage with a durable database and migrations.
+2. Add migration rollback/forward-compatibility checks, database backup/restore procedures and production connection monitoring.
 3. Implement backend content models, catalogue/search/pagination and admin CRUD.
 4. Connect Android home/search/detail screens to real API data; remove sample catalogue.
 5. Add VLC and validate Media3/VLC with authorized media test fixtures.
