@@ -2,7 +2,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import { randomUUID } from "node:crypto";
-import { closeDatabase } from "../src/database.js";
+import { closeDatabase, pool } from "../src/database.js";
 
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-characters";
 process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync("correct-admin-password-2026", 4);
@@ -41,6 +41,8 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   const ordinary = await registered.json();
   const denied = await post("/api/admin/catalog", { kind: "movie", title: "No access" }, ordinary.token);
   assert.equal(denied.status, 403);
+  const noAccessCatalog = await fetch(base + "/api/catalog", { headers: { authorization: `Bearer ${ordinary.token}` } });
+  assert.equal(noAccessCatalog.status, 403);
 
   const login = await post("/api/admin/session", { password: "correct-admin-password-2026" });
   assert.equal(login.status, 200);
@@ -88,8 +90,27 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   assert.equal(updated.status, 200);
   assert.equal((await updated.json()).item.published, true);
 
+  const movieResponse = await post("/api/admin/catalog", {
+    kind: "movie",
+    title: "Published Test Movie",
+    stream_url: "https://media.example.test/movie.m3u8",
+    published: true
+  }, token);
+  assert.equal(movieResponse.status, 201);
+  const movie = (await movieResponse.json()).item;
+  await pool.query("UPDATE users SET access_granted = TRUE WHERE username = $1", [username]);
+  const publicCatalogResponse = await fetch(base + "/api/catalog", {
+    headers: { authorization: `Bearer ${ordinary.token}` }
+  });
+  assert.equal(publicCatalogResponse.status, 200);
+  const publicCatalog = await publicCatalogResponse.json();
+  assert.ok(publicCatalog.items.some((entry) => entry.id === movie.id && entry.stream_url === "https://media.example.test/movie.m3u8"));
+  assert.equal(publicCatalog.items.some((entry) => entry.id === item.id), true);
+  assert.equal(publicCatalog.episodes.some((entry) => entry.id === episode.id), false);
+
   const removed = await del(`/api/admin/catalog/${item.id}`, token);
   assert.equal(removed.status, 200);
+  assert.equal((await del(`/api/admin/catalog/${movie.id}`, token)).status, 200);
   const afterDelete = await fetch(base + "/api/admin/catalog", {
     headers: { authorization: `Bearer ${token}` }
   });
