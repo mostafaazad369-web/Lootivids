@@ -14,6 +14,7 @@ const mediaInput = z.object({
   synopsis: z.string().max(10000).optional(),
   poster_url: z.string().url().max(2048).nullable().optional(),
   backdrop_url: z.string().url().max(2048).nullable().optional(),
+  stream_url: z.string().max(4096).url().refine((value) => value.startsWith("https://"), "HTTPS is required").nullable().optional(),
   release_year: z.number().int().min(1888).max(2200).nullable().optional(),
   published: z.boolean().optional()
 });
@@ -59,10 +60,10 @@ router.post("/", asyncRoute(async (req, res) => {
   if (!parsed.success) return res.status(400).json({ error: "اطلاعات فیلم یا سریال معتبر نیست" });
   const value = parsed.data;
   const result = await pool.query(
-    `INSERT INTO media_items (id, kind, title, synopsis, poster_url, backdrop_url, release_year, published)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`,
+    `INSERT INTO media_items (id, kind, title, synopsis, poster_url, backdrop_url, stream_url, release_year, published)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
     [randomUUID(), value.kind, value.title, value.synopsis ?? "", value.poster_url ?? null,
-      value.backdrop_url ?? null, value.release_year ?? null, value.published ?? false]
+      value.backdrop_url ?? null, value.stream_url ?? null, value.release_year ?? null, value.published ?? false]
   );
   res.status(201).json({ item: result.rows[0] });
 }));
@@ -75,7 +76,7 @@ router.patch("/:id", asyncRoute(async (req, res) => {
     const hasSeasons = await pool.query("SELECT 1 FROM seasons WHERE series_id = $1 LIMIT 1", [req.params.id]);
     if (hasSeasons.rowCount) return res.status(409).json({ error: "سریال دارای فصل را نمی‌توان به فیلم تبدیل کرد" });
   }
-  const query = updateStatement("media_items", req.params.id, parsed.data, ["kind","title","synopsis","poster_url","backdrop_url","release_year","published"]);
+  const query = updateStatement("media_items", req.params.id, parsed.data, ["kind","title","synopsis","poster_url","backdrop_url","stream_url","release_year","published"]);
   const result = await pool.query(query.text, query.values);
   if (!result.rowCount) return res.status(404).json({ error: "محتوا پیدا نشد" });
   res.json({ item: result.rows[0] });
