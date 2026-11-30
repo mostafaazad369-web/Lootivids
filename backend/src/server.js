@@ -7,6 +7,7 @@ import { z } from "zod";
 import rateLimit from "express-rate-limit";
 import { requireAuth, requireAdmin, signUser, signAdmin } from "./security.js";
 import { pool, initializeDatabase } from "./database.js";
+import catalogRouter from "./catalog.js";
 
 await initializeDatabase();
 
@@ -32,6 +33,8 @@ const adminLimiter = rateLimit({
   message: { error: "تعداد تلاش‌های مدیر بیش از حد مجاز است" }
 });
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
+app.use("/api/admin/catalog", catalogRouter);
 
 app.get("/health", asyncRoute(async (_req, res) => {
   await pool.query("SELECT 1");
