@@ -274,18 +274,17 @@ private fun AdminLoginDialog(
 @Composable
 private fun AdminDashboard(token: String, onLogout: () -> Unit) {
     var overview by remember { mutableStateOf<JSONObject?>(null) }
+    var mediaItems by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var title by remember { mutableStateOf("") }
+    var kind by remember { mutableStateOf("movie") }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
 
-    fun refresh() {
-        loading = true
-        error = null
-        val base = BuildConfig.API_BASE_URL.trimEnd('/')
+    fun loadOverview() {
         val request = Request.Builder()
-            .url(base + "/api/admin/overview")
-            .header("Authorization", "Bearer $token")
-            .get()
-            .build()
+            .url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/admin/overview")
+            .header("Authorization", "Bearer $token").get().build()
         apiClient.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
                 mainHandler.post { loading = false; error = "دریافت اطلاعات مدیریتی ممکن نشد." }
@@ -301,7 +300,54 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
         })
     }
 
-    LaunchedEffect(token) { refresh() }
+    fun loadCatalog() {
+        val request = Request.Builder()
+            .url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/admin/catalog")
+            .header("Authorization", "Bearer $token").get().build()
+        apiClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                mainHandler.post { error = "دریافت فهرست محتوا انجام نشد." }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val payload = response.use { it.body?.string().orEmpty() }
+                mainHandler.post {
+                    if (response.isSuccessful) {
+                        val rows = runCatching { JSONObject(payload).optJSONArray("items") }.getOrNull()
+                        mediaItems = if (rows == null) emptyList() else
+                            (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index) }
+                    } else error = "دسترسی به فهرست محتوا رد شد."
+                }
+            }
+        })
+    }
+
+    fun mutateCatalog(method: String, path: String, body: JSONObject? = null) {
+        saving = true
+        val requestBody = body?.toString()?.toRequestBody("application/json; charset=utf-8".toMediaType())
+        val request = Request.Builder()
+            .url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/admin/catalog" + path)
+            .header("Authorization", "Bearer $token")
+            .method(method, if (method == "DELETE") null else requestBody)
+            .build()
+        apiClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                mainHandler.post { saving = false; error = "ذخیره تغییرات انجام نشد." }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val ok = response.use { it.isSuccessful }
+                mainHandler.post {
+                    saving = false
+                    if (ok) {
+                        error = null
+                        loadCatalog()
+                        loadOverview()
+                    } else error = "سرور تغییرات محتوا را نپذیرفت."
+                }
+            }
+        })
+    }
+
+    LaunchedEffect(token) { loadOverview(); loadCatalog() }
     DisposableEffect(token) {
         val autoLock = Runnable { onLogout() }
         mainHandler.postDelayed(autoLock, 30 * 60 * 1000L)
@@ -310,25 +356,68 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
 
     Column(
         Modifier.fillMaxSize().background(bg).padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Column {
                 Text("مدیریت Looti", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Text("نمایش فقط پس از احراز هویت سرور", color = muted, fontSize = 12.sp)
+                Text("پنل خصوصی مدیر", color = muted, fontSize = 12.sp)
             }
             TextButton(onClick = onLogout) { Text("خروج امن") }
         }
-        when {
-            loading -> CircularProgressIndicator(color = purple)
-            error != null -> Text(error!!, color = MaterialTheme.colorScheme.error)
-            overview != null -> {
-                AdminMetric("تعداد کاربران", overview!!.optInt("users").toString())
-                AdminMetric("کدهای فعال", overview!!.optInt("activeCodes").toString())
-                Text("این داشبورد فعلاً فقط داده‌های واقعی API موجود را نمایش می‌دهد؛ مدیریت محتوا تا اتصال سرویس‌های مربوطه فعال نشده است.", color = muted)
+        if (loading) CircularProgressIndicator(color = purple)
+        overview?.let {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                AdminMetric("کاربران", it.optInt("users").toString())
+                AdminMetric("کدهای فعال", it.optInt("activeCodes").toString())
             }
         }
-        OutlinedButton(onClick = { refresh() }, enabled = !loading) {
+        Text("مدیریت فیلم و سریال", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = title, onValueChange = { title = it },
+            modifier = Modifier.fillMaxWidth(), singleLine = true,
+            label = { Text("عنوان محتوا") }
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فیلم") })
+            FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("سریال") })
+            Spacer(Modifier.weight(1f))
+            Button(
+                enabled = title.isNotBlank() && !saving,
+                onClick = {
+                    mutateCatalog("POST", "", JSONObject().put("kind", kind).put("title", title.trim()))
+                    title = ""
+                }
+            ) { Text(if (saving) "در حال ذخیره…" else "افزودن") }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
+        LazyColumn(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(mediaItems, key = { it.optString("id") }) { item ->
+                Card(colors = CardDefaults.cardColors(containerColor = surface), modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp)) {
+                        Text(item.optString("title"), color = Color.White, fontWeight = FontWeight.SemiBold)
+                        Text(if (item.optString("kind") == "series") "سریال" else "فیلم", color = muted, fontSize = 11.sp)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = {
+                                mutateCatalog(
+                                    "PATCH", "/" + item.optString("id"),
+                                    JSONObject().put("published", !item.optBoolean("published"))
+                                )
+                            }, enabled = !saving) {
+                                Text(if (item.optBoolean("published")) "پیش‌نویس کردن" else "انتشار")
+                            }
+                            TextButton(onClick = {
+                                mutateCatalog("DELETE", "/" + item.optString("id"))
+                            }, enabled = !saving) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+        }
+        OutlinedButton(onClick = { loadOverview(); loadCatalog() }, enabled = !saving) {
             Icon(Icons.Default.Refresh, null)
             Spacer(Modifier.width(8.dp))
             Text("به‌روزرسانی")
