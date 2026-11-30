@@ -1,0 +1,100 @@
+import test, { after } from "node:test";
+import assert from "node:assert/strict";
+import bcrypt from "bcryptjs";
+import { closeDatabase } from "../src/database.js";
+
+process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-characters";
+process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync("correct-admin-password-2026", 4);
+
+const { app } = await import("../src/server.js");
+
+test("catalog CRUD is restricted to admin sessions and stores a series hierarchy", async (t) => {
+  const server = app.listen(0);
+  await new Promise((resolve) => server.once("listening", resolve));
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const post = (path, body, token) => fetch(base + path, {
+    method: "POST",
+    headers: {
+      "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {})
+    },
+    body: JSON.stringify(body)
+  });
+  const patch = (path, body, token) => fetch(base + path, {
+    method: "PATCH",
+    headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+    body: JSON.stringify(body)
+  });
+  const del = (path, token) => fetch(base + path, {
+    method: "DELETE",
+    headers: { authorization: `Bearer ${token}` }
+  });
+
+  const registered = await post("/api/auth/register", {
+    username: "catalog-ordinary-user",
+    password: "ordinary-user-password-2026"
+  });
+  assert.equal(registered.status, 201);
+  const ordinary = await registered.json();
+  const denied = await post("/api/admin/catalog", { kind: "movie", title: "No access" }, ordinary.token);
+  assert.equal(denied.status, 403);
+
+  const login = await post("/api/admin/session", { password: "correct-admin-password-2026" });
+  assert.equal(login.status, 200);
+  const { token } = await login.json();
+
+  const created = await post("/api/admin/catalog", {
+    kind: "series",
+    title: "Test Series",
+    synopsis: "Catalog integration test"
+  }, token);
+  assert.equal(created.status, 201);
+  const { item } = await created.json();
+  assert.equal(item.kind, "series");
+  assert.equal(item.published, false);
+
+  const seasonResponse = await post("/api/admin/catalog/seasons", {
+    series_id: item.id,
+    season_number: 1,
+    title: "Season One"
+  }, token);
+  assert.equal(seasonResponse.status, 201);
+  const { season } = await seasonResponse.json();
+
+  const episodeResponse = await post("/api/admin/catalog/episodes", {
+    season_id: season.id,
+    episode_number: 1,
+    title: "Pilot",
+    stream_url: "https://media.example.test/pilot.m3u8"
+  }, token);
+  assert.equal(episodeResponse.status, 201);
+  const { episode } = await episodeResponse.json();
+  assert.equal(episode.title, "Pilot");
+  assert.equal(Object.hasOwn(episode, "stream_url"), false);
+
+  const listed = await fetch(base + "/api/admin/catalog", {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  assert.equal(listed.status, 200);
+  const catalog = await listed.json();
+  assert.ok(catalog.items.some((entry) => entry.id === item.id));
+  assert.ok(catalog.seasons.some((entry) => entry.id === season.id));
+  assert.ok(catalog.episodes.some((entry) => entry.id === episode.id));
+
+  const updated = await patch(`/api/admin/catalog/${item.id}`, { published: true }, token);
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).item.published, true);
+
+  const removed = await del(`/api/admin/catalog/${item.id}`, token);
+  assert.equal(removed.status, 200);
+  const afterDelete = await fetch(base + "/api/admin/catalog", {
+    headers: { authorization: `Bearer ${token}` }
+  });
+  const remaining = await afterDelete.json();
+  assert.equal(remaining.items.some((entry) => entry.id === item.id), false);
+  assert.equal(remaining.seasons.some((entry) => entry.id === season.id), false);
+  assert.equal(remaining.episodes.some((entry) => entry.id === episode.id), false);
+});
+
+after(async () => { await closeDatabase(); });
