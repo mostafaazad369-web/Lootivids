@@ -1,5 +1,6 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { closeDatabase } from "../src/database.js";
 import { randomUUID } from "node:crypto";
 import { app } from "../src/server.js";
 import { pool } from "../src/database.js";
@@ -46,3 +47,5 @@ test("account credentials survive an API process restart", async (t) => {
   assert.equal(session.user.username, username);
   assert.equal(typeof session.token, "string");
 });
+
+after(async () => { await closeDatabase(); });
