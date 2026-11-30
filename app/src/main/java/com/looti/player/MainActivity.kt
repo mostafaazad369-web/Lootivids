@@ -67,15 +67,6 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class Film(val title: String, val type: String, val year: String)
-
-private val catalogue = listOf(
-    Film("فراتر از تاریکی", "فیلم", "۲۰۲۶"),
-    Film("آخرین ایستگاه", "سریال", "۲۰۲۵"),
-    Film("مدار صفر", "فیلم", "۲۰۲۴")
-)
-
-
 private data class Film(val id: String, val title: String, val type: String, val year: String, val streamUrl: String?)
 
 @Composable
