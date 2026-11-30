@@ -167,7 +167,7 @@ private fun LootiApp() {
                         }
                         if (tab == "حساب") {
                             UserAccountPanel(userToken, username, accessGranted,
-                                onAuthenticated = { token, name -> userToken = token; username = name; tab = "خانه" },
+                                onAuthenticated = { token, name -> userToken = token; username = name; tab = "حساب" },
                                 onLogout = { userToken = null; username = null; films = emptyList(); accessGranted = false },
                                 onAccessGranted = { userToken?.let(::refreshCatalog) })
                         } else {
@@ -304,6 +304,8 @@ private fun UserAccountPanel(
                             val authToken = data?.optString("token")?.takeIf { it.isNotBlank() }
                             if (status in 200..299 && authToken != null) {
                                 onAuthenticated(authToken, data?.optJSONObject("user")?.optString("username") ?: username.trim())
+                                message = if (registerMode) "ثبت‌نام با موفقیت انجام شد. اکنون کد دسترسی را وارد کنید." else "ورود با موفقیت انجام شد."
+                                registerMode = false
                                 password = ""
                             } else error = data?.optString("error")?.takeIf { it.isNotBlank() } ?: "ورود یا ثبت‌نام ناموفق بود."
                         }
