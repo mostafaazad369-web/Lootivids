@@ -1,49 +1,72 @@
-# Looti Player — Initial Repository Audit
+# Looti Player — Repository Audit and Development Log
 
 Date: 2026-11-30
 Repository: https://github.com/mostafaazad369-web/Lootivids
-Working branch: development/looti-player-rebuild
-Base branch: main
-Base commit: cffccf186872f4f09a64a540b01fe2d2820a28b4
+Protected base branch: main
+Active development branch: development/looti-player-rebuild
 
-## Scope and method
+## Repository and Git state
 
-Inspected the repository metadata, branch list, recent commit history, recursive Git tree, README, and .gitignore through the connected GitHub integration. No source files were present to compile or test.
+- The protected base branch `main` originally contained only the initial repository files; it has not been modified during this work.
+- Development is isolated on `development/looti-player-rebuild`.
+- The current branch contains an Android/Backend bootstrap created inside this same repository. It is not evidence that the missing original Looti Player source or signing identity has been recovered.
+- No pull request has been merged.
 
-## Findings
+## Identity and signing
 
-- The repository contains only two tracked files: `.gitignore` and `README.md`.
-- The README contains only the project heading `# Lootivids`.
-- The repository history contains one initial commit.
-- No Android application source, Gradle build files, manifest, resources, tests, backend, database migrations, web admin panel, CI workflow, or deployment configuration are present.
-- No applicationId/package name or current signing configuration can be established from the repository.
-- No keystore is present in the repository. This is correct from a secret-management perspective, but the original signing key's existence and safe location cannot be verified.
-- The existing .gitignore excludes common Gradle/build outputs, local.properties, APK/AAB files, and *.jks/*.keystore files. Future secret handling still needs explicit review.
+- Current provisional Android application ID: `com.looti.player`.
+- The original package/application ID and original signing keystore cannot be verified from the repository.
+- No release signing config or release APK has been produced.
+- Never commit the keystore, passwords, API keys, or Telegram bot tokens. Release must remain blocked until the original application ID and keystore are supplied securely and verified.
 
-## Build and test status
+## Current code inventory
 
-Not runnable: there is no Gradle wrapper, settings.gradle(.kts), build.gradle(.kts), Android source tree, or test suite. Therefore no Debug/Release build or runtime test has been claimed.
+- Android: Kotlin, Jetpack Compose, Persian RTL scaffold, Media3 ExoPlayer dependency and HTTPS direct-source playback UI.
+- Backend: Node.js/Express API with registration/login, signed JWT sessions, server-side bcrypt admin-password verification, admin overview and seven-day single-use access-code issuance.
+- Tests: Node built-in test runner covering signed token guards, access-code binding/single-use/expiry window and admin session role boundaries.
+- CI: GitHub Actions workflows for Android debug APK and backend tests.
 
-## Risks and blockers
+## Work completed in this development slice
 
-1. The source project appears not to have been pushed to this repository. Rebuilding before receiving the original source risks losing existing functionality.
-2. The original applicationId and signing key cannot be preserved or verified until the original project and signing setup are made available.
-3. Backend-dependent requirements (admin authorization, 7-day access codes, private catalogue, chat, Telegram Bot API, analytics, notifications) require a real backend and deployment credentials/infrastructure; none is present.
-4. Media playback and downloads cannot be validated without Android source and authorized test media endpoints.
+1. Configured the Android API origin through the Gradle property `lootiApiBaseUrl`; it is a non-secret endpoint setting, not a credential.
+2. Added an intentionally hidden admin entry gesture (long-press on the LOOTI wordmark). No admin link or management control is included in public navigation.
+3. Added a password prompt that sends the password only to the configured HTTPS backend endpoint `POST /api/admin/session`. No admin password is embedded in the APK.
+4. The management screen is entered only after a successful server response containing a signed token. The token is held in memory and discarded on logout/process termination.
+5. The management screen fetches the real values from `GET /api/admin/overview`; it does not fabricate content-management functions that the API does not provide.
+6. Added automated API tests for wrong/correct admin passwords and rejection of ordinary user tokens from admin overview.
+7. Updated this report and README with the actual current limitations.
 
-## Required inputs before implementation
+## Security notes and known limitations
 
-- Upload/push the complete original Android project, including Gradle files and source/assets, to this repository or provide it as an archive.
-- Do not upload the keystore, passwords, API keys, bot tokens, or production secrets to Git. Keep them in a secure local location or a secrets manager/CI secret store.
-- Provide the original applicationId and confirm where the existing keystore is securely held; share secrets only through an approved secure mechanism, never in chat or repository files.
-- For backend deployment, provide the intended hosting/database environment and domain when available.
+- Hiding management UI is only a presentation rule. Backend authorization is independently enforced by `requireAuth` and `requireAdmin`.
+- Admin JWT revocation is not implemented. Logout discards the client copy, but an already issued token remains valid until expiry.
+- User and access-code records currently reside in process memory and are lost on API restart. A durable database, migrations, backup/restore and transactional access-code issuance are required before production.
+- Admin overview currently exposes only the counts supported by the existing API. Full admin CRUD, content catalogue APIs, media-source validation, private catalogue authorization, chat, Telegram, analytics, push notifications and download management are not implemented.
+- The home catalogue contains sample UI entries; it is not a real backend catalogue and must not be represented as production content.
+- The current player UI accepts direct HTTPS media URLs only. HLS playback dependency is present, but playback of actual authorized test streams, DASH, VLC and WebView source handling have not been verified.
 
-## Work completed
+## Build and test evidence
 
-- Created the isolated working branch `development/looti-player-rebuild` from `main`.
-- No changes were made to `main`; no pull request was merged.
-- This audit report is committed only to the development branch.
+- The earlier baseline commit `36414196caf4de4f793f76c41d3ca806887eea0e` has a successful Android debug workflow.
+- New Android and backend workflows were triggered by the latest development commits; their final outcomes must be checked before declaring this slice green.
+- No physical-device test, release build, release-signature verification, database integration test, or production security assessment has been performed.
 
-## Next phase
+## Required inputs / blockers
 
-Stage 2 must begin with importing and auditing the actual Android source project. If the original source is unavailable, obtain explicit approval to bootstrap a new Android project inside this same repository, while treating preservation of the original applicationId/signing identity as blocked until verified.
+- Original Android source and assets, if there is an existing app that must be preserved.
+- Original application ID/package name and secure access to the existing signing keystore for release continuity.
+- HTTPS backend deployment URL and production secret provisioning.
+- A persistent database and deployment environment.
+- Authorized sample media URLs for playback verification.
+- Telegram Bot API token and bot membership in the intended channel, supplied only through server-side secret storage.
+
+## Next implementation priorities
+
+1. Make CI green on the latest development commit and fix any compile/test failures.
+2. Replace in-memory user/code storage with a durable database and migrations.
+3. Implement backend content models, catalogue/search/pagination and admin CRUD.
+4. Connect Android home/search/detail screens to real API data; remove sample catalogue.
+5. Add VLC and validate Media3/VLC with authorized media test fixtures.
+6. Implement private-content authorization, progress/favorites, messaging and notification flows.
+7. Build the web admin panel and role/permission audit trail.
+8. Complete security, performance, device tests and release signing only after original identity is verified.
