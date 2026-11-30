@@ -66,6 +66,13 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   assert.equal(seasonResponse.status, 201);
   const { season } = await seasonResponse.json();
 
+  const insecureMovie = await post("/api/admin/catalog", {
+    kind: "movie",
+    title: "Insecure Source",
+    stream_url: "http://media.example.test/movie.mp4"
+  }, token);
+  assert.equal(insecureMovie.status, 400);
+
   const episodeResponse = await post("/api/admin/catalog/episodes", {
     season_id: season.id,
     episode_number: 1,
