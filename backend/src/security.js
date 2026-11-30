@@ -23,7 +23,7 @@ export function signAdmin(user) {
 }
 
 export function requireAuth(req, res, next) {
-  const token = req.headers.authorization?.replace(/^Bearer\\s+/i, "");
+  const token = req.headers.authorization?.replace(/^Bearer\s+/i, "");
   if (!token) return res.status(401).json({ error: "احراز هویت لازم است" });
   try {
     req.auth = jwt.verify(token, secret(), { issuer: "looti-api", audience: "looti-client" });
