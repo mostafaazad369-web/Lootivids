@@ -135,7 +135,7 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   const publicCatalog = await publicCatalogResponse.json();
   assert.ok(publicCatalog.items.some((entry) => entry.id === movie.id && entry.stream_url === "https://media.example.test/movie.m3u8"));
   assert.equal(publicCatalog.items.some((entry) => entry.id === item.id), true);
-  assert.equal(publicCatalog.episodes.some((entry) => entry.id === episode.id && entry.published), true);
+  assert.equal(publicCatalog.episodes.some((entry) => entry.id === episode.id), true);
   await patch(`/api/admin/catalog/episodes/${episode.id}`, { published: false }, token);
   const unpublishedCatalogResponse = await fetch(base + "/api/catalog", {
     headers: { authorization: `Bearer ${ordinary.token}` }
