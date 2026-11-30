@@ -30,6 +30,7 @@ test("admin session is granted only after server-side password verification", as
   const session = await accepted.json();
   assert.equal(typeof session.token, "string");
   assert.ok(session.token.length > 20);
+  assert.equal(session.expiresIn, "30m");
 
   const overview = await fetch(base + "/api/admin/overview", {
     headers: { authorization: `Bearer ${session.token}` }
