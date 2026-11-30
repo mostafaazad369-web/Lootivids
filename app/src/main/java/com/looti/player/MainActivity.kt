@@ -297,6 +297,11 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
     }
 
     LaunchedEffect(token) { refresh() }
+    DisposableEffect(token) {
+        val autoLock = Runnable { onLogout() }
+        mainHandler.postDelayed(autoLock, 30 * 60 * 1000L)
+        onDispose { mainHandler.removeCallbacks(autoLock) }
+    }
 
     Column(
         Modifier.fillMaxSize().background(bg).padding(20.dp),
