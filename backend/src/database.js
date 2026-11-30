@@ -19,29 +19,36 @@ export const pool = new Pool({
 });
 
 export async function initializeDatabase() {
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS schema_migrations (
-      version VARCHAR(128) PRIMARY KEY,
-      applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-    )
-  `);
-  const version = "001_initial";
-  const applied = await pool.query("SELECT 1 FROM schema_migrations WHERE version = $1", [version]);
-  if (applied.rowCount) return;
-
-  const migration = await readFile(new URL("../migrations/001_initial.sql", import.meta.url), "utf8");
   const client = await pool.connect();
+  // Serialize startup migrations across API instances and parallel test workers.
+  await client.query("SELECT pg_advisory_lock(731904221)");
   try {
+    await client.query(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version VARCHAR(128) PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `);
+    const version = "001_initial";
+    const applied = await client.query("SELECT 1 FROM schema_migrations WHERE version = $1", [version]);
+    if (applied.rowCount) return;
+
+    const migration = await readFile(new URL("../migrations/001_initial.sql", import.meta.url), "utf8");
     await client.query("BEGIN");
-    await client.query(migration);
-    await client.query("INSERT INTO schema_migrations (version) VALUES ($1)", [version]);
-    await client.query("COMMIT");
-  } catch (error) {
-    await client.query("ROLLBACK");
-    // Another API instance may have applied the same migration concurrently.
-    if (error.code !== "42P07" && error.code !== "23505") throw error;
+    try {
+      await client.query(migration);
+      await client.query("INSERT INTO schema_migrations (version) VALUES ($1)", [version]);
+      await client.query("COMMIT");
+    } catch (error) {
+      await client.query("ROLLBACK");
+      throw error;
+    }
   } finally {
-    client.release();
+    try {
+      await client.query("SELECT pg_advisory_unlock(731904221)");
+    } finally {
+      client.release();
+    }
   }
 }
 
