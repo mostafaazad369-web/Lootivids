@@ -13,6 +13,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -27,7 +29,8 @@ private val purple = Color(0xFF9B5CFF)
 private val muted = Color(0xFFB7AFC5)
 
 class MainActivity : ComponentActivity() {
- override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { LootiApp() } }
+ override fun onCreate(savedInstanceState: Bundle?) { super.onCreate(savedInstanceState); setContent { LootiApp() }  }
+ }
 }
 
 private data class Film(val title: String, val type: String, val year: String)
@@ -39,6 +42,7 @@ private fun LootiApp() {
  var search by remember { mutableStateOf("") }
  var selected by remember { mutableStateOf<Film?>(null) }
  MaterialTheme(colorScheme = darkColorScheme(primary=purple, background=bg, surface=surface)) {
+  CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
   Scaffold(containerColor=bg, bottomBar={
    NavigationBar(containerColor=surface) {
     listOf("خانه" to Icons.Default.Home,"جستجو" to Icons.Default.Search,"کتابخانه" to Icons.Default.Bookmarks,"حساب" to Icons.Default.Person).forEach { (label,icon) ->
