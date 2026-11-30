@@ -6,7 +6,11 @@ on:
       - development/looti-player-rebuild
   workflow_dispatch:
 
-concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\n\npermissions:
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
   contents: read
 
 jobs:
