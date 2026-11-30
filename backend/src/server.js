@@ -1,0 +1,20 @@
+import express from "express";
+import helmet from "helmet";
+import cors from "cors";
+import bcrypt from "bcryptjs";
+import {randomUUID,randomInt} from "node:crypto";
+import {z} from "zod";
+import {requireAuth,requireAdmin,signUser} from "./security.js";
+const app=express();app.disable("x-powered-by");app.use(helmet());app.use(cors({origin:process.env.CORS_ORIGIN?process.env.CORS_ORIGIN.split(","):false}));app.use(express.json({limit:"32kb"}));
+const users=new Map(),codes=new Map();
+const credentials=z.object({username:z.string().min(3).max(64),password:z.string().min(8).max(200)});
+app.get("/health",(_req,res)=>res.json({status:"ok"}));
+app.post("/api/auth/register",(req,res)=>{const p=credentials.safeParse(req.body);if(!p.success)return res.status(400).json({error:"اطلاعات ثبت‌نام معتبر نیست"});const username=p.data.username.trim().toLowerCase();if(users.has(username))return res.status(409).json({error:"نام کاربری تکراری است"});const user={id:randomUUID(),username,role:"user"};users.set(username,{...user,passwordHash:bcrypt.hashSync(p.data.password,12)});return res.status(201).json({token:signUser(user),user:{id:user.id,username,role:user.role}});});
+app.post("/api/auth/login",(req,res)=>{const p=credentials.safeParse(req.body);if(!p.success)return res.status(400).json({error:"اطلاعات ورود معتبر نیست"});const u=users.get(p.data.username.trim().toLowerCase());if(!u||!bcrypt.compareSync(p.data.password,u.passwordHash))return res.status(401).json({error:"نام کاربری یا رمز اشتباه است"});return res.json({token:signUser(u),user:{id:u.id,username:u.username,role:u.role}});});
+// Admin password is verified server-side; clients cannot grant themselves an admin role.
+app.post("/api/admin/session",(req,res)=>{const p=z.object({password:z.string().min(12).max(200)}).safeParse(req.body);const hash=process.env.ADMIN_PASSWORD_HASH;if(!p.success||!hash||!bcrypt.compareSync(p.data.password,hash))return res.status(401).json({error:"ورود مدیر ناموفق بود"});return res.json({token:signUser({id:"configured-admin",role:"admin"}),expiresIn:"12h"});});
+app.get("/api/admin/overview",requireAuth,requireAdmin,(_req,res)=>res.json({users:users.size,activeCodes:[...codes.values()].filter(c=>c.expiresAt>Date.now()).length}));
+app.post("/api/admin/access-codes",requireAuth,requireAdmin,(req,res)=>{const p=z.string().min(3).max(64).safeParse(req.body?.username);if(!p.success)return res.status(400).json({error:"نام کاربری معتبر نیست"});const code=String(randomInt(100000,1000000));const record={username:p.data.toLowerCase(),expiresAt:Date.now()+7*86400000};codes.set(code,record);return res.status(201).json({code,expiresAt:new Date(record.expiresAt).toISOString()});});
+app.use((err,_req,res,_next)=>{console.error("API error",err.message);res.status(500).json({error:"خطای داخلی سرور"});});
+if(process.env.NODE_ENV!=="test")app.listen(Number(process.env.PORT||8080),()=>console.log("Looti API listening"));
+export {app};
