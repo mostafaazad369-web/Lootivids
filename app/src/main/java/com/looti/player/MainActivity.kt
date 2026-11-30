@@ -68,6 +68,8 @@ class MainActivity : ComponentActivity() {
 }
 
 private data class Film(val id: String, val title: String, val type: String, val year: String, val streamUrl: String?)
+private data class Season(val id: String, val seriesId: String, val number: Int, val title: String)
+private data class Episode(val id: String, val seasonId: String, val number: Int, val title: String, val duration: Int?, val streamUrl: String?)
 
 @Composable
 private fun LootiApp() {
@@ -79,7 +81,7 @@ private fun LootiApp() {
     var userToken by remember { mutableStateOf<String?>(null) }
     var username by remember { mutableStateOf<String?>(null) }
     var accessGranted by remember { mutableStateOf(false) }
-    var films by remember { mutableStateOf<List<Film>>(emptyList()) }
+    var films by remember { mutableStateOf<List<Film>>(emptyList()) }\n    var seasons by remember { mutableStateOf<List<Season>>(emptyList()) }\n    var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
     var catalogLoading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
 
@@ -106,6 +108,20 @@ private fun LootiApp() {
                                     val stream = item.optString("stream_url").takeIf { it.startsWith("https://") }
                                     Film(item.optString("id"), item.optString("title"), item.optString("kind"),
                                         item.optInt("release_year").takeIf { it > 0 }?.toString() ?: "", stream)
+                                }
+                            }
+                            val seasonRows = runCatching { JSONObject(payload).optJSONArray("seasons") }.getOrNull()
+                            seasons = if (seasonRows == null) emptyList() else (0 until seasonRows.length()).mapNotNull { i ->
+                                seasonRows.optJSONObject(i)?.let { row ->
+                                    Season(row.optString("id"), row.optString("series_id"), row.optInt("season_number"), row.optString("title"))
+                                }
+                            }
+                            val episodeRows = runCatching { JSONObject(payload).optJSONArray("episodes") }.getOrNull()
+                            episodes = if (episodeRows == null) emptyList() else (0 until episodeRows.length()).mapNotNull { i ->
+                                episodeRows.optJSONObject(i)?.let { row ->
+                                    Episode(row.optString("id"), row.optString("season_id"), row.optInt("episode_number"),
+                                        row.optString("title"), row.optInt("duration_seconds").takeIf { it > 0 },
+                                        row.optString("stream_url").takeIf { it.startsWith("https://") })
                                 }
                             }
                             accessGranted = true; catalogError = null
@@ -195,12 +211,54 @@ private fun LootiApp() {
                     onDismiss = { showAdminLogin = false },
                     onAuthenticated = { token -> adminToken = token; showAdminLogin = false })
                 selected?.let { film ->
-                    if (film.type == "movie" && film.streamUrl != null && userToken != null && accessGranted)
+                    if ((film.type == "movie" || film.type == "episode") && film.streamUrl != null && userToken != null && accessGranted)
                         PlayerDialog(film.title, film.streamUrl, onDismiss = { selected = null })
-                    else AlertDialog(onDismissRequest = { selected = null }, title = { Text(film.title) },
-                        text = { Text(if (film.type == "series") "مدیریت و پخش قسمت‌های سریال در نسخه بعدی تکمیل می‌شود."
-                            else "نشانی پخش برای این فیلم هنوز ثبت نشده است.") },
+                    else if (film.type == "series") {
+                        SeriesDialog(film, seasons.filter { it.seriesId == film.id }, episodes,
+                            onPlay = { episode ->
+                                selected = null
+                                if (episode.streamUrl != null) selected = Film(episode.id, episode.title, "episode", "", episode.streamUrl)
+                            }, onDismiss = { selected = null })
+                    } else AlertDialog(onDismissRequest = { selected = null }, title = { Text(film.title) },
+                        text = { Text("نشانی پخش برای این فیلم هنوز ثبت نشده است.") },
                         confirmButton = { TextButton(onClick = { selected = null }) { Text("باشه") } })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SeriesDialog(film: Film, seasons: List<Season>, episodes: List<Episode>,
+    onPlay: (Episode) -> Unit, onDismiss: () -> Unit) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.82f).background(surface, RoundedCornerShape(20.dp)).padding(18.dp)) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(film.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                    Text("فصل‌ها و قسمت‌ها", color = muted, fontSize = 12.sp)
+                }
+                IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, null, tint = Color.White) }
+            }
+            if (seasons.isEmpty()) Text("هنوز فصلی برای این سریال منتشر نشده است.", color = muted, modifier = Modifier.padding(12.dp))
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                items(seasons, key = { it.id }) { season ->
+                    Column(Modifier.fillMaxWidth().background(bg, RoundedCornerShape(12.dp)).padding(12.dp)) {
+                        Text(season.title.ifBlank { "فصل ${season.number}" }, color = Color.White, fontWeight = FontWeight.Bold)
+                        val seasonEpisodes = episodes.filter { it.seasonId == season.id }.sortedBy { it.number }
+                        if (seasonEpisodes.isEmpty()) Text("قسمت منتشرشده‌ای وجود ندارد.", color = muted, fontSize = 12.sp)
+                        seasonEpisodes.forEach { episode ->
+                            Row(Modifier.fillMaxWidth().clickable { onPlay(episode) }.padding(vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(Icons.Default.PlayCircle, null, tint = purple)
+                                Column(Modifier.weight(1f)) {
+                                    Text("${episode.number}. ${episode.title}", color = Color.White)
+                                    episode.duration?.let { Text("${it / 60} دقیقه", color = muted, fontSize = 11.sp) }
+                                }
+                                Text(if (episode.streamUrl != null) "پخش" else "به‌زودی", color = purple, fontSize = 11.sp)
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -360,6 +418,15 @@ private fun AdminLoginDialog(
 private fun AdminDashboard(token: String, onLogout: () -> Unit) {
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var mediaItems by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var seasonRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var episodeRows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
+    var selectedSeriesId by remember { mutableStateOf("") }
+    var selectedSeasonId by remember { mutableStateOf("") }
+    var seasonNumber by remember { mutableStateOf("1") }
+    var seasonTitle by remember { mutableStateOf("") }
+    var episodeNumber by remember { mutableStateOf("1") }
+    var episodeTitle by remember { mutableStateOf("") }
+    var episodeUrl by remember { mutableStateOf("") }
     var title by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("movie") }
@@ -401,6 +468,12 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
                         val rows = runCatching { JSONObject(payload).optJSONArray("items") }.getOrNull()
                         mediaItems = if (rows == null) emptyList() else
                             (0 until rows.length()).mapNotNull { index -> rows.optJSONObject(index) }
+                        val seasonArray = runCatching { JSONObject(payload).optJSONArray("seasons") }.getOrNull()
+                        seasonRows = if (seasonArray == null) emptyList() else (0 until seasonArray.length()).mapNotNull { seasonArray.optJSONObject(it) }
+                        val episodeArray = runCatching { JSONObject(payload).optJSONArray("episodes") }.getOrNull()
+                        episodeRows = if (episodeArray == null) emptyList() else (0 until episodeArray.length()).mapNotNull { episodeArray.optJSONObject(it) }
+                        if (selectedSeriesId.isBlank()) selectedSeriesId = mediaItems.firstOrNull { it.optString("kind") == "series" }?.optString("id").orEmpty()
+                        if (selectedSeasonId.isBlank()) selectedSeasonId = seasonRows.firstOrNull { it.optString("series_id") == selectedSeriesId }?.optString("id").orEmpty()
                     } else error = "دسترسی به فهرست محتوا رد شد."
                 }
             }
@@ -508,6 +581,76 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
                             TextButton(onClick = {
                                 mutateCatalog("DELETE", "/" + item.optString("id"))
                             }, enabled = !saving) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
+                }
+            }
+            item {
+                Column(Modifier.fillMaxWidth().background(surface, RoundedCornerShape(14.dp)).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("مدیریت فصل و قسمت", color = Color.White, fontWeight = FontWeight.Bold)
+                    val seriesOptions = mediaItems.filter { it.optString("kind") == "series" }
+                    var seriesMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { seriesMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(seriesOptions.firstOrNull { it.optString("id") == selectedSeriesId }?.optString("title") ?: "انتخاب سریال")
+                        }
+                        DropdownMenu(expanded = seriesMenu, onDismissRequest = { seriesMenu = false }) {
+                            seriesOptions.forEach { series ->
+                                DropdownMenuItem(text = { Text(series.optString("title")) }, onClick = {
+                                    selectedSeriesId = series.optString("id")
+                                    selectedSeasonId = seasonRows.firstOrNull { it.optString("series_id") == selectedSeriesId }?.optString("id").orEmpty()
+                                    seriesMenu = false
+                                })
+                            }
+                        }
+                    }
+                    OutlinedTextField(seasonNumber, { seasonNumber = it.filter(Char::isDigit).take(4) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("شماره فصل") }, singleLine = true)
+                    OutlinedTextField(seasonTitle, { seasonTitle = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("عنوان فصل (اختیاری)") }, singleLine = true)
+                    Button(enabled = selectedSeriesId.isNotBlank() && seasonNumber.toIntOrNull() != null && !saving,
+                        onClick = {
+                            mutateCatalog("POST", "/seasons", JSONObject().put("series_id", selectedSeriesId)
+                                .put("season_number", seasonNumber.toInt()).put("title", seasonTitle.trim()))
+                            seasonTitle = ""
+                        }, modifier = Modifier.fillMaxWidth()) { Text("افزودن فصل") }
+                    val relevantSeasons = seasonRows.filter { it.optString("series_id") == selectedSeriesId }
+                    var seasonMenu by remember { mutableStateOf(false) }
+                    Box {
+                        OutlinedButton(onClick = { seasonMenu = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(relevantSeasons.firstOrNull { it.optString("id") == selectedSeasonId }?.let {
+                                "فصل " + it.optInt("season_number")
+                            } ?: "انتخاب فصل برای قسمت")
+                        }
+                        DropdownMenu(expanded = seasonMenu, onDismissRequest = { seasonMenu = false }) {
+                            relevantSeasons.forEach { season ->
+                                DropdownMenuItem(text = { Text("فصل " + season.optInt("season_number")) }, onClick = {
+                                    selectedSeasonId = season.optString("id"); seasonMenu = false
+                                })
+                            }
+                        }
+                    }
+                    OutlinedTextField(episodeNumber, { episodeNumber = it.filter(Char::isDigit).take(4) },
+                        modifier = Modifier.fillMaxWidth(), label = { Text("شماره قسمت") }, singleLine = true)
+                    OutlinedTextField(episodeTitle, { episodeTitle = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("عنوان قسمت") }, singleLine = true)
+                    OutlinedTextField(episodeUrl, { episodeUrl = it }, modifier = Modifier.fillMaxWidth(),
+                        label = { Text("نشانی امن قسمت (HTTPS)") }, singleLine = true)
+                    Button(enabled = selectedSeasonId.isNotBlank() && episodeNumber.toIntOrNull() != null &&
+                        episodeTitle.isNotBlank() && validHttpsBaseUrl(episodeUrl) && !saving,
+                        onClick = {
+                            mutateCatalog("POST", "/episodes", JSONObject().put("season_id", selectedSeasonId)
+                                .put("episode_number", episodeNumber.toInt()).put("title", episodeTitle.trim())
+                                .put("stream_url", episodeUrl.trim()).put("published", true))
+                            episodeTitle = ""; episodeUrl = ""
+                        }, modifier = Modifier.fillMaxWidth()) { Text("افزودن و انتشار قسمت") }
+                    episodeRows.filter { it.optString("season_id") == selectedSeasonId }.sortedBy { it.optInt("episode_number") }.forEach { episode ->
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                            Text("${episode.optInt("episode_number")}. ${episode.optString("title")}", color = Color.White, modifier = Modifier.weight(1f))
+                            TextButton(onClick = { mutateCatalog("DELETE", "/episodes/" + episode.optString("id")) }, enabled = !saving) {
+                                Text("حذف", color = MaterialTheme.colorScheme.error)
+                            }
                         }
                     }
                 }
