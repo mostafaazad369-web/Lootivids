@@ -6,7 +6,7 @@ const connectionString = process.env.DATABASE_URL;
 if (!connectionString) {
   throw new Error("DATABASE_URL is required; configure PostgreSQL before starting Looti API");
 }
-if (process.env.NODE_ENV === "production" && !/^postgres(?:ql)?:\\/\\//.test(connectionString)) {
+if (process.env.NODE_ENV === "production" && !(connectionString.startsWith("postgres://") || connectionString.startsWith("postgresql://"))) {
   throw new Error("Production DATABASE_URL must use PostgreSQL");
 }
 
