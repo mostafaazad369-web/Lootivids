@@ -107,7 +107,7 @@ app.post("/api/admin/access-codes", requireAuth, requireAdmin, asyncRoute(async 
 }));
 
 app.post("/api/access-codes/redeem", requireAuth, authLimiter, asyncRoute(async (req, res) => {
-  const parsed = z.string().regex(/^\\d{6}$/).safeParse(req.body?.code);
+  const parsed = z.string().regex(/^\d{6}$/).safeParse(req.body?.code);
   if (!parsed.success) return res.status(400).json({ error: "کد دسترسی معتبر نیست" });
 
   const client = await pool.connect();
