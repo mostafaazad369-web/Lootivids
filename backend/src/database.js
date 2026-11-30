@@ -29,7 +29,7 @@ export async function initializeDatabase() {
         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    const migrations = ["001_initial", "002_media_catalog"];
+    const migrations = ["001_initial", "002_media_catalog", "003_movie_stream"];
     for (const version of migrations) {
       const applied = await client.query("SELECT 1 FROM schema_migrations WHERE version = $1", [version]);
       if (applied.rowCount) continue;
