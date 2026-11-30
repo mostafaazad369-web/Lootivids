@@ -75,6 +75,9 @@ private val catalogue = listOf(
     Film("مدار صفر", "فیلم", "۲۰۲۴")
 )
 
+
+private data class Film(val id: String, val title: String, val type: String, val year: String, val streamUrl: String?)
+
 @Composable
 private fun LootiApp() {
     var tab by remember { mutableStateOf("خانه") }
@@ -82,102 +85,114 @@ private fun LootiApp() {
     var selected by remember { mutableStateOf<Film?>(null) }
     var showAdminLogin by remember { mutableStateOf(false) }
     var adminToken by remember { mutableStateOf<String?>(null) }
+    var userToken by remember { mutableStateOf<String?>(null) }
+    var username by remember { mutableStateOf<String?>(null) }
+    var accessGranted by remember { mutableStateOf(false) }
+    var films by remember { mutableStateOf<List<Film>>(emptyList()) }
+    var catalogLoading by remember { mutableStateOf(false) }
+    var catalogError by remember { mutableStateOf<String?>(null) }
+
+    fun refreshCatalog(token: String) {
+        catalogLoading = true
+        val request = Request.Builder().url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/catalog")
+            .header("Authorization", "Bearer $token").get().build()
+        apiClient.newCall(request).enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                mainHandler.post { catalogLoading = false; catalogError = "ارتباط با فهرست محتوا برقرار نشد." }
+            }
+            override fun onResponse(call: Call, response: Response) {
+                val status = response.code
+                val payload = response.use { it.body?.string().orEmpty() }
+                mainHandler.post {
+                    catalogLoading = false
+                    when (status) {
+                        403 -> { accessGranted = false; films = emptyList(); catalogError = null }
+                        401 -> { userToken = null; username = null; accessGranted = false; films = emptyList(); catalogError = "نشست شما پایان یافته است؛ دوباره وارد شوید." }
+                        in 200..299 -> {
+                            val items = runCatching { JSONObject(payload).optJSONArray("items") }.getOrNull()
+                            films = if (items == null) emptyList() else (0 until items.length()).mapNotNull { i ->
+                                items.optJSONObject(i)?.let { item ->
+                                    val stream = item.optString("stream_url").takeIf { it.startsWith("https://") }
+                                    Film(item.optString("id"), item.optString("title"), item.optString("kind"),
+                                        item.optInt("release_year").takeIf { it > 0 }?.toString() ?: "", stream)
+                                }
+                            }
+                            accessGranted = true; catalogError = null
+                        }
+                        else -> catalogError = "دریافت کاتالوگ با خطا روبه‌رو شد."
+                    }
+                }
+            }
+        })
+    }
+
+    LaunchedEffect(userToken) {
+        val token = userToken
+        if (token != null) refreshCatalog(token) else { films = emptyList(); accessGranted = false }
+    }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = purple, background = bg, surface = surface)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
             if (adminToken != null) {
-                AdminDashboard(
-                    token = adminToken!!,
-                    onLogout = { adminToken = null }
-                )
+                AdminDashboard(token = adminToken!!, onLogout = { adminToken = null })
             } else {
-                Scaffold(
-                    containerColor = bg,
-                    bottomBar = {
-                        NavigationBar(containerColor = surface) {
-                            listOf(
-                                "خانه" to Icons.Default.Home,
-                                "جستجو" to Icons.Default.Search,
-                                "کتابخانه" to Icons.Default.Bookmarks,
-                                "حساب" to Icons.Default.Person
-                            ).forEach { (label, icon) ->
-                                NavigationBarItem(
-                                    selected = tab == label,
-                                    onClick = { tab = label },
-                                    icon = { Icon(icon, null) },
-                                    label = { Text(label) }
-                                )
-                            }
+                Scaffold(containerColor = bg, bottomBar = {
+                    NavigationBar(containerColor = surface) {
+                        listOf("خانه" to Icons.Default.Home, "جستجو" to Icons.Default.Search,
+                            "کتابخانه" to Icons.Default.Bookmarks, "حساب" to Icons.Default.Person).forEach { (label, icon) ->
+                            NavigationBarItem(selected = tab == label, onClick = { tab = label },
+                                icon = { Icon(icon, null) }, label = { Text(label) })
                         }
                     }
-                ) { padding ->
+                }) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding)) {
-                        Row(
-                            Modifier.fillMaxWidth().padding(20.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(
-                                Modifier.pointerInput(Unit) {
-                                    detectTapGestures(onLongPress = { showAdminLogin = true })
-                                }
-                            ) {
+                        Row(Modifier.fillMaxWidth().padding(20.dp), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { showAdminLogin = true }) }) {
                                 Text("LOOTI", color = purple, fontSize = 27.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
                                 Text("دنیای تماشای تو", color = muted, fontSize = 12.sp)
                             }
-                            IconButton(onClick = { tab = "اعلان‌ها" }) {
-                                Icon(Icons.Default.NotificationsNone, null, tint = Color.White)
+                            IconButton(onClick = { userToken?.let(::refreshCatalog) }) {
+                                Icon(Icons.Default.Refresh, null, tint = Color.White)
                             }
                         }
-
-                        if (tab == "جستجو") {
-                            OutlinedTextField(
-                                value = search,
-                                onValueChange = { search = it },
+                        if (tab == "حساب") {
+                            UserAccountPanel(userToken, username, accessGranted,
+                                onAuthenticated = { token, name -> userToken = token; username = name; tab = "خانه" },
+                                onLogout = { userToken = null; username = null; films = emptyList(); accessGranted = false },
+                                onAccessGranted = { userToken?.let(::refreshCatalog) })
+                        } else {
+                            if (tab == "جستجو") OutlinedTextField(search, { search = it },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
-                                placeholder = { Text("نام فیلم یا سریال…") },
-                                singleLine = true
-                            )
-                        }
-
-                        Column(Modifier.fillMaxSize()) {
-                            Box(
-                                Modifier.fillMaxWidth().padding(16.dp).height(220.dp)
-                                    .background(Brush.linearGradient(listOf(Color(0xFF51268A), surface, bg)), RoundedCornerShape(24.dp))
-                                    .padding(22.dp)
-                            ) {
-                                Column(Modifier.align(Alignment.CenterStart)) {
-                                    Text("انتخاب ویژه لوتی", color = Color(0xFFD8BCFF))
-                                    Text("قصه‌ای که\nفراموش نمی‌کنی", fontSize = 28.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    Spacer(Modifier.height(12.dp))
-                                    Button(onClick = { selected = catalogue.first() }) {
-                                        Icon(Icons.Default.PlayArrow, null)
-                                        Text("تماشا")
+                                placeholder = { Text("نام فیلم یا سریال…") }, singleLine = true)
+                            if (userToken == null || !accessGranted) {
+                                Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
+                                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Text("برای تماشای محتوای لوتی وارد حساب شوید", color = Color.White, fontWeight = FontWeight.Bold)
+                                        Text("پس از ورود، کد دسترسی خود را در بخش حساب فعال کنید.", color = muted)
+                                        Button(onClick = { tab = "حساب" }) { Text("ورود و فعال‌سازی") }
                                     }
                                 }
-                                Icon(Icons.Default.Movie, null, Modifier.align(Alignment.CenterEnd).size(80.dp), tint = Color.White.copy(alpha = .15f))
-                            }
-
-                            listOf("تازه‌ها", "پیشنهاد لوتی", "فیلم و سریال").forEach { section ->
-                                Text(
-                                    section,
-                                    Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp),
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color.White
-                                )
-                                LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    items(catalogue.filter { search.isBlank() || it.title.contains(search) }) { film ->
-                                        Column(Modifier.width(140.dp).clickable { selected = film }) {
-                                            Box(
-                                                Modifier.fillMaxWidth().height(166.dp)
+                            } else {
+                                if (catalogLoading) LinearProgressIndicator(Modifier.fillMaxWidth(), color = purple)
+                                catalogError?.let { Text(it, color = MaterialTheme.colorScheme.error, modifier = Modifier.padding(16.dp)) }
+                                if (films.isEmpty() && !catalogLoading) Text("هنوز محتوای منتشرشده‌ای در کاتالوگ نیست.", color = muted, modifier = Modifier.padding(20.dp))
+                                listOf("تازه‌ها", "فیلم و سریال").forEach { section ->
+                                    Text(section, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 10.dp),
+                                        fontSize = 18.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                        items(films.filter { search.isBlank() || it.title.contains(search, ignoreCase = true) }, key = { it.id }) { film ->
+                                            Column(Modifier.width(140.dp).clickable { selected = film }) {
+                                                Box(Modifier.fillMaxWidth().height(166.dp)
                                                     .background(Brush.linearGradient(listOf(Color(0xFF39234F), surface)), RoundedCornerShape(14.dp)),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(Icons.Default.Theaters, null, tint = purple, modifier = Modifier.size(46.dp))
+                                                    contentAlignment = Alignment.Center) {
+                                                    Icon(Icons.Default.Theaters, null, tint = purple, modifier = Modifier.size(46.dp))
+                                                }
+                                                Text(film.title, color = Color.White, fontWeight = FontWeight.SemiBold)
+                                                Text((if (film.year.isNotBlank()) film.year + " • " else "") +
+                                                    if (film.type == "series") "سریال" else "فیلم", color = muted, fontSize = 11.sp)
+                                                if (film.type == "movie" && film.streamUrl != null) Text("آماده پخش", color = purple, fontSize = 10.sp)
                                             }
-                                            Text(film.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                            Text(film.year + " • " + film.type, color = muted, fontSize = 11.sp)
                                         }
                                     }
                                 }
@@ -185,21 +200,99 @@ private fun LootiApp() {
                         }
                     }
                 }
-                if (showAdminLogin) {
-                    AdminLoginDialog(
-                        apiBaseUrl = BuildConfig.API_BASE_URL,
-                        onDismiss = { showAdminLogin = false },
-                        onAuthenticated = { token ->
-                            adminToken = token
-                            showAdminLogin = false
-                        }
-                    )
-                }
+                if (showAdminLogin) AdminLoginDialog(BuildConfig.API_BASE_URL,
+                    onDismiss = { showAdminLogin = false },
+                    onAuthenticated = { token -> adminToken = token; showAdminLogin = false })
                 selected?.let { film ->
-                    PlayerDialog(title = film.title, onDismiss = { selected = null })
+                    if (film.type == "movie" && film.streamUrl != null && userToken != null && accessGranted)
+                        PlayerDialog(film.title, film.streamUrl, onDismiss = { selected = null })
+                    else AlertDialog(onDismissRequest = { selected = null }, title = { Text(film.title) },
+                        text = { Text(if (film.type == "series") "مدیریت و پخش قسمت‌های سریال در نسخه بعدی تکمیل می‌شود."
+                            else "نشانی پخش برای این فیلم هنوز ثبت نشده است.") },
+                        confirmButton = { TextButton(onClick = { selected = null }) { Text("باشه") } })
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun UserAccountPanel(
+    token: String?, currentUsername: String?, accessGranted: Boolean,
+    onAuthenticated: (String, String) -> Unit, onLogout: () -> Unit, onAccessGranted: () -> Unit
+) {
+    var registerMode by remember { mutableStateOf(false) }
+    var username by remember(token) { mutableStateOf(currentUsername.orEmpty()) }
+    var password by remember { mutableStateOf("") }
+    var accessCode by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("حساب کاربری", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        if (token == null) {
+            Text(if (registerMode) "ساخت حساب جدید" else "ورود به لوتی", color = muted)
+            OutlinedTextField(username, { username = it; error = null }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("نام کاربری") }, singleLine = true)
+            OutlinedTextField(password, { password = it; error = null }, modifier = Modifier.fillMaxWidth(),
+                label = { Text("رمز عبور") }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            Button(enabled = !busy && username.trim().length >= 3 && password.length >= 8, onClick = {
+                busy = true; error = null
+                val route = if (registerMode) "/api/auth/register" else "/api/auth/login"
+                val body = JSONObject().put("username", username.trim()).put("password", password)
+                    .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                val request = Request.Builder().url(BuildConfig.API_BASE_URL.trimEnd('/') + route).post(body).build()
+                apiClient.newCall(request).enqueue(object : Callback {
+                    override fun onFailure(call: Call, e: IOException) { mainHandler.post { busy = false; error = "ارتباط با سرور برقرار نشد." } }
+                    override fun onResponse(call: Call, response: Response) {
+                        val status = response.code; val payload = response.use { it.body?.string().orEmpty() }
+                        mainHandler.post {
+                            busy = false; val data = runCatching { JSONObject(payload) }.getOrNull()
+                            val authToken = data?.optString("token")?.takeIf { it.isNotBlank() }
+                            if (status in 200..299 && authToken != null) {
+                                onAuthenticated(authToken, data.optJSONObject("user")?.optString("username") ?: username.trim())
+                                password = ""
+                            } else error = data?.optString("error")?.takeIf { it.isNotBlank() } ?: "ورود یا ثبت‌نام ناموفق بود."
+                        }
+                    }
+                })
+            }) { Text(if (busy) "در حال بررسی…" else if (registerMode) "ثبت‌نام" else "ورود") }
+            TextButton(onClick = { registerMode = !registerMode; error = null }) {
+                Text(if (registerMode) "قبلاً حساب دارم؛ ورود" else "حساب ندارم؛ ثبت‌نام")
+            }
+        } else {
+            Text("کاربر: " + (currentUsername ?: "حساب فعال"), color = Color.White)
+            Text(if (accessGranted) "دسترسی محتوا فعال است" else "برای تماشای محتوا کد دسترسی لازم است",
+                color = if (accessGranted) Color(0xFF75D69A) else muted)
+            if (!accessGranted) {
+                OutlinedTextField(accessCode, { value -> accessCode = value.filter(Char::isDigit).take(6); error = null },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("کد دسترسی شش‌رقمی") }, singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                Button(enabled = !busy && accessCode.length == 6, onClick = {
+                    busy = true; error = null
+                    val body = JSONObject().put("code", accessCode).toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+                    val request = Request.Builder().url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/access-codes/redeem")
+                        .header("Authorization", "Bearer " + token).post(body).build()
+                    apiClient.newCall(request).enqueue(object : Callback {
+                        override fun onFailure(call: Call, e: IOException) { mainHandler.post { busy = false; error = "ارتباط با سرور برقرار نشد." } }
+                        override fun onResponse(call: Call, response: Response) {
+                            val payload = response.use { it.body?.string().orEmpty() }
+                            mainHandler.post {
+                                busy = false
+                                if (response.isSuccessful) { accessCode = ""; message = "کد با موفقیت فعال شد."; onAccessGranted() }
+                                else error = runCatching { JSONObject(payload).optString("error") }.getOrNull()
+                                    ?.takeIf { it.isNotBlank() } ?: "فعال‌سازی کد انجام نشد."
+                            }
+                        }
+                    })
+                }) { Text(if (busy) "در حال بررسی…" else "فعال‌سازی کد") }
+            }
+            message?.let { Text(it, color = Color(0xFF75D69A)) }
+            TextButton(onClick = onLogout) { Text("خروج از حساب") }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
 
@@ -454,11 +547,9 @@ private fun validHttpsBaseUrl(value: String): Boolean = runCatching {
 }.getOrDefault(false)
 
 @Composable
-private fun PlayerDialog(title: String, onDismiss: () -> Unit) {
+private fun PlayerDialog(title: String, streamUrl: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var source by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    var isPrepared by remember { mutableStateOf(false) }
     val player = remember {
         ExoPlayer.Builder(context).build().apply { playWhenReady = false }
     }
@@ -493,39 +584,15 @@ private fun PlayerDialog(title: String, onDismiss: () -> Unit) {
                 modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(12.dp))
             )
 
-            Text("منبع پخش مجاز", color = Color.White, fontWeight = FontWeight.SemiBold)
-            OutlinedTextField(
-                value = source,
-                onValueChange = { source = it; error = null },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true,
-                placeholder = { Text("نشانی HTTPS یا HLS (m3u8)") },
-                supportingText = { Text("نشانی محتوایی را وارد کنید که اجازهٔ پخش آن را دارید.") }
-            )
-            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
-            Button(
-                onClick = {
-                    val uri = runCatching { Uri.parse(source.trim()) }.getOrNull()
-                    if (uri == null || uri.scheme != "https" || uri.host.isNullOrBlank()) {
-                        error = "برای پخش، نشانی HTTPS معتبر وارد کنید."
-                    } else {
-                        runCatching {
-                            player.setMediaItem(MediaItem.fromUri(uri))
-                            player.prepare()
-                            player.playWhenReady = true
-                            isPrepared = true
-                            error = null
-                        }.onFailure {
-                            error = "آماده‌سازی پخش انجام نشد. نشانی و دسترسی منبع را بررسی کنید."
-                        }
-                    }
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Icon(Icons.Default.PlayArrow, null)
-                Spacer(Modifier.width(8.dp))
-                Text(if (isPrepared) "بارگذاری دوباره" else "شروع پخش")
+
+            LaunchedEffect(streamUrl) {
+                val uri = runCatching { Uri.parse(streamUrl) }.getOrNull()
+                if (uri == null || uri.scheme != "https" || uri.host.isNullOrBlank()) error = "نشانی پخش امن معتبر نیست."
+                else runCatching {
+                    player.setMediaItem(MediaItem.fromUri(uri)); player.prepare(); player.playWhenReady = true
+                }.onFailure { error = "آماده‌سازی پخش انجام نشد؛ منبع را بررسی کنید." }
             }
+            error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         }
     }
 }
