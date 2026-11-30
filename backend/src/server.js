@@ -2,24 +2,147 @@ import express from "express";
 import helmet from "helmet";
 import cors from "cors";
 import bcrypt from "bcryptjs";
-import {randomUUID,randomInt,createHash} from "node:crypto";
-import {z} from "zod";
+import { randomUUID, randomInt, createHash } from "node:crypto";
+import { z } from "zod";
 import rateLimit from "express-rate-limit";
-import {requireAuth,requireAdmin,signUser,signAdmin} from "./security.js";
-const app=express();app.disable("x-powered-by");app.use(helmet());app.use(cors({origin:process.env.CORS_ORIGIN?process.env.CORS_ORIGIN.split(","):false}));app.use(express.json({limit:"32kb"}));
-const users=new Map(),codes=new Map();
-const codeDigest=(value)=>createHash("sha256").update(value).digest("hex");
-const credentials=z.object({username:z.string().min(3).max(64),password:z.string().min(8).max(200)});
-const authLimiter=rateLimit({windowMs:15*60*1000,limit:10,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"تعداد تلاش‌ها بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید"}});
-const adminLimiter=rateLimit({windowMs:15*60*1000,limit:5,standardHeaders:"draft-7",legacyHeaders:false,message:{error:"تعداد تلاش‌های مدیر بیش از حد مجاز است"}});
-app.get("/health",(_req,res)=>res.json({status:"ok"}));
-app.post("/api/auth/register",authLimiter,(req,res)=>{const p=credentials.safeParse(req.body);if(!p.success)return res.status(400).json({error:"اطلاعات ثبت‌نام معتبر نیست"});const username=p.data.username.trim().toLowerCase();if(users.has(username))return res.status(409).json({error:"نام کاربری تکراری است"});const user={id:randomUUID(),username,role:"user"};users.set(username,{...user,passwordHash:bcrypt.hashSync(p.data.password,12)});return res.status(201).json({token:signUser(user),user:{id:user.id,username,role:user.role}});});
-app.post("/api/auth/login",authLimiter,(req,res)=>{const p=credentials.safeParse(req.body);if(!p.success)return res.status(400).json({error:"اطلاعات ورود معتبر نیست"});const u=users.get(p.data.username.trim().toLowerCase());if(!u||!bcrypt.compareSync(p.data.password,u.passwordHash))return res.status(401).json({error:"نام کاربری یا رمز اشتباه است"});return res.json({token:signUser(u),user:{id:u.id,username:u.username,role:u.role}});});
+import { requireAuth, requireAdmin, signUser, signAdmin } from "./security.js";
+import { pool, initializeDatabase } from "./database.js";
+
+await initializeDatabase();
+
+const app = express();
+app.disable("x-powered-by");
+app.use(helmet());
+app.use(cors({ origin: process.env.CORS_ORIGIN ? process.env.CORS_ORIGIN.split(",") : false }));
+app.use(express.json({ limit: "32kb" }));
+
+const codeDigest = (value) => createHash("sha256").update(value).digest("hex");
+const credentials = z.object({
+  username: z.string().trim().min(3).max(64),
+  password: z.string().min(8).max(200)
+});
+const authLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "تعداد تلاش‌ها بیش از حد مجاز است؛ کمی بعد دوباره تلاش کنید" }
+});
+const adminLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000, limit: 5, standardHeaders: "draft-7",
+  legacyHeaders: false,
+  message: { error: "تعداد تلاش‌های مدیر بیش از حد مجاز است" }
+});
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+
+app.get("/health", asyncRoute(async (_req, res) => {
+  await pool.query("SELECT 1");
+  res.json({ status: "ok" });
+}));
+
+app.post("/api/auth/register", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = credentials.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "اطلاعات ثبت‌نام معتبر نیست" });
+  const username = parsed.data.username.toLowerCase();
+  const id = randomUUID();
+  const passwordHash = await bcrypt.hash(parsed.data.password, 12);
+  try {
+    await pool.query(
+      "INSERT INTO users (id, username, password_hash) VALUES ($1, $2, $3)",
+      [id, username, passwordHash]
+    );
+  } catch (error) {
+    if (error.code === "23505") return res.status(409).json({ error: "نام کاربری تکراری است" });
+    throw error;
+  }
+  const user = { id, username, role: "user" };
+  return res.status(201).json({ token: signUser(user), user });
+}));
+
+app.post("/api/auth/login", authLimiter, asyncRoute(async (req, res) => {
+  const parsed = credentials.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "اطلاعات ورود معتبر نیست" });
+  const result = await pool.query(
+    "SELECT id, username, password_hash, role FROM users WHERE username = $1",
+    [parsed.data.username.toLowerCase()]
+  );
+  const userRow = result.rows[0];
+  if (!userRow || !(await bcrypt.compare(parsed.data.password, userRow.password_hash))) {
+    return res.status(401).json({ error: "نام کاربری یا رمز اشتباه است" });
+  }
+  const user = { id: userRow.id, username: userRow.username, role: userRow.role };
+  return res.json({ token: signUser(user), user });
+}));
+
 // Admin password is verified server-side; clients cannot grant themselves an admin role.
-app.post("/api/admin/session",adminLimiter,(req,res)=>{const p=z.object({password:z.string().min(12).max(200)}).safeParse(req.body);const hash=process.env.ADMIN_PASSWORD_HASH;if(!p.success||!hash||!bcrypt.compareSync(p.data.password,hash))return res.status(401).json({error:"ورود مدیر ناموفق بود"});return res.json({token:signAdmin({id:"configured-admin",role:"admin"}),expiresIn:"30m"});});
-app.get("/api/admin/overview",requireAuth,requireAdmin,(_req,res)=>res.json({users:users.size,activeCodes:[...codes.values()].filter(c=>c.expiresAt>Date.now()).length}));
-app.post("/api/admin/access-codes",requireAuth,requireAdmin,(req,res)=>{const p=z.string().min(3).max(64).safeParse(req.body?.username);if(!p.success)return res.status(400).json({error:"نام کاربری معتبر نیست"});const code=String(randomInt(100000,1000000));const record={username:p.data.toLowerCase(),expiresAt:Date.now()+7*86400000};codes.set(codeDigest(code),{...record,usedAt:null});return res.status(201).json({code,expiresAt:new Date(record.expiresAt).toISOString()});});
-app.post("/api/access-codes/redeem",requireAuth,authLimiter,(req,res)=>{const p=z.string().regex(/^\d{6}$/).safeParse(req.body?.code);if(!p.success)return res.status(400).json({error:"کد دسترسی معتبر نیست"});const record=codes.get(codeDigest(p.data));const user=[...users.values()].find(x=>x.id===req.auth.sub);if(!user)return res.status(404).json({error:"کاربر پیدا نشد"});if(!record||record.usedAt||record.expiresAt<=Date.now()||record.username!==user.username)return res.status(400).json({error:"کد نامعتبر، منقضی یا قبلاً استفاده‌شده است"});record.usedAt=Date.now();user.accessGranted=true;return res.json({success:true,accessGranted:true});});
-app.use((err,_req,res,_next)=>{console.error("API error",err.message);res.status(500).json({error:"خطای داخلی سرور"});});
-if(process.env.NODE_ENV!=="test")app.listen(Number(process.env.PORT||8080),()=>console.log("Looti API listening"));
-export {app};
+app.post("/api/admin/session", adminLimiter, (req, res) => {
+  const parsed = z.object({ password: z.string().min(12).max(200) }).safeParse(req.body);
+  const hash = process.env.ADMIN_PASSWORD_HASH;
+  if (!parsed.success || !hash || !bcrypt.compareSync(parsed.data.password, hash)) {
+    return res.status(401).json({ error: "ورود مدیر ناموفق بود" });
+  }
+  return res.json({ token: signAdmin({ id: "configured-admin", role: "admin" }), expiresIn: "30m" });
+});
+
+app.get("/api/admin/overview", requireAuth, requireAdmin, asyncRoute(async (_req, res) => {
+  const [users, codes] = await Promise.all([
+    pool.query("SELECT COUNT(*)::int AS count FROM users"),
+    pool.query("SELECT COUNT(*)::int AS count FROM access_codes WHERE used_at IS NULL AND expires_at > NOW()")
+  ]);
+  res.json({ users: users.rows[0].count, activeCodes: codes.rows[0].count });
+}));
+
+app.post("/api/admin/access-codes", requireAuth, requireAdmin, asyncRoute(async (req, res) => {
+  const parsed = z.string().trim().min(3).max(64).safeParse(req.body?.username);
+  if (!parsed.success) return res.status(400).json({ error: "نام کاربری معتبر نیست" });
+  const username = parsed.data.toLowerCase();
+  const user = await pool.query("SELECT 1 FROM users WHERE username = $1", [username]);
+  if (!user.rowCount) return res.status(404).json({ error: "کاربر پیدا نشد" });
+
+  const code = String(randomInt(100000, 1000000));
+  const expiresAt = new Date(Date.now() + 7 * 86400000);
+  await pool.query(
+    "INSERT INTO access_codes (code_hash, username, expires_at) VALUES ($1, $2, $3)",
+    [codeDigest(code), username, expiresAt]
+  );
+  return res.status(201).json({ code, expiresAt: expiresAt.toISOString() });
+}));
+
+app.post("/api/access-codes/redeem", requireAuth, authLimiter, asyncRoute(async (req, res) => {
+  const parsed = z.string().regex(/^\\d{6}$/).safeParse(req.body?.code);
+  if (!parsed.success) return res.status(400).json({ error: "کد دسترسی معتبر نیست" });
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const redeemed = await client.query(
+      `UPDATE access_codes SET used_at = NOW()
+       WHERE code_hash = $1 AND username = (SELECT username FROM users WHERE id = $2)
+         AND used_at IS NULL AND expires_at > NOW()
+       RETURNING username`,
+      [codeDigest(parsed.data), req.auth.sub]
+    );
+    if (!redeemed.rowCount) {
+      await client.query("ROLLBACK");
+      return res.status(400).json({ error: "کد نامعتبر، منقضی یا قبلاً استفاده‌شده است" });
+    }
+    await client.query("UPDATE users SET access_granted = TRUE WHERE id = $1", [req.auth.sub]);
+    await client.query("COMMIT");
+    return res.json({ success: true, accessGranted: true });
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}));
+
+app.use((err, _req, res, _next) => {
+  console.error("API error", err.message);
+  res.status(500).json({ error: "خطای داخلی سرور" });
+});
+
+if (process.env.NODE_ENV !== "test") {
+  const port = Number(process.env.PORT || 8080);
+  app.listen(port, () => console.log("Looti API listening"));
+}
+
+export { app };
