@@ -29,19 +29,20 @@ export async function initializeDatabase() {
         applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
       )
     `);
-    const version = "001_initial";
-    const applied = await client.query("SELECT 1 FROM schema_migrations WHERE version = $1", [version]);
-    if (applied.rowCount) return;
-
-    const migration = await readFile(new URL("../migrations/001_initial.sql", import.meta.url), "utf8");
-    await client.query("BEGIN");
-    try {
-      await client.query(migration);
-      await client.query("INSERT INTO schema_migrations (version) VALUES ($1)", [version]);
-      await client.query("COMMIT");
-    } catch (error) {
-      await client.query("ROLLBACK");
-      throw error;
+    const migrations = ["001_initial", "002_media_catalog"];
+    for (const version of migrations) {
+      const applied = await client.query("SELECT 1 FROM schema_migrations WHERE version = $1", [version]);
+      if (applied.rowCount) continue;
+      const migration = await readFile(new URL(`../migrations/${version}.sql`, import.meta.url), "utf8");
+      await client.query("BEGIN");
+      try {
+        await client.query(migration);
+        await client.query("INSERT INTO schema_migrations (version) VALUES ($1)", [version]);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK");
+        throw error;
+      }
     }
   } finally {
     try {
