@@ -8,7 +8,7 @@ Persian-first Android media player and API, built inside the existing Lootivids 
 - Media3 ExoPlayer dependency and a direct HTTPS/HLS playback entry point for authorized sources.
 - Express API scaffold: user registration/login, signed sessions, server-verified admin password session, admin-only overview and seven-day access-code issuance.
 - Admin entry is intentionally absent from public navigation. A long-press on the LOOTI wordmark opens the password prompt; management UI is shown only after the backend returns a signed admin session.
-- The admin token is held in memory only and discarded on logout or app process termination. Admin API calls independently enforce the server-side role.
+- The admin token is held in memory only, expires after 30 minutes, and is discarded on logout, automatic lock, or app process termination. Admin API calls independently enforce the server-side role.
 - Backend tests use Node's built-in test runner, including admin password and role-boundary tests.
 
 ## Build and configuration
