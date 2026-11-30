@@ -1,5 +1,6 @@
-import test from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { closeDatabase } from "../src/database.js";
 import bcrypt from "bcryptjs";
 
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-characters";
@@ -59,3 +60,5 @@ test("admin overview rejects a regular user token", async (t) => {
   assert.equal(response.status, 403);
   await response.text();
 });
+
+after(async () => { await closeDatabase(); });
