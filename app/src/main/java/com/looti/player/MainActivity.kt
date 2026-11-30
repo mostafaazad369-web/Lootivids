@@ -677,7 +677,7 @@ private fun AdminMetric(label: String, value: String) {
 private fun validHttpsBaseUrl(value: String): Boolean = runCatching {
     val uri = URI(value.trim())
     uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank() &&
-        uri.userInfo == null && uri.query == null && uri.fragment == null
+        uri.userInfo == null && uri.fragment == null
 }.getOrDefault(false)
 
 @Composable
