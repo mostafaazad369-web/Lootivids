@@ -7,7 +7,7 @@ on:
       - development/looti-player-rebuild
   pull_request:
 
-permissions:
+concurrency:\n  group: ${{ github.workflow }}-${{ github.ref }}\n  cancel-in-progress: true\n\npermissions:
   contents: read
 
 jobs:
