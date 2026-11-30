@@ -277,6 +277,7 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
     var overview by remember { mutableStateOf<JSONObject?>(null) }
     var mediaItems by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var title by remember { mutableStateOf("") }
+    var streamUrl by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("movie") }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -379,6 +380,13 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
             modifier = Modifier.fillMaxWidth(), singleLine = true,
             label = { Text("عنوان محتوا") }
         )
+        if (kind == "movie") {
+            OutlinedTextField(
+                value = streamUrl, onValueChange = { streamUrl = it },
+                modifier = Modifier.fillMaxWidth(), singleLine = true,
+                label = { Text("نشانی امن پخش فیلم (HTTPS)") }
+            )
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = kind == "movie", onClick = { kind = "movie" }, label = { Text("فیلم") })
             FilterChip(selected = kind == "series", onClick = { kind = "series" }, label = { Text("سریال") })
@@ -386,8 +394,11 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
             Button(
                 enabled = title.isNotBlank() && !saving,
                 onClick = {
-                    mutateCatalog("POST", "", JSONObject().put("kind", kind).put("title", title.trim()))
+                    val payload = JSONObject().put("kind", kind).put("title", title.trim())
+                    if (kind == "movie" && streamUrl.isNotBlank()) payload.put("stream_url", streamUrl.trim())
+                    mutateCatalog("POST", "", payload)
                     title = ""
+                    streamUrl = ""
                 }
             ) { Text(if (saving) "در حال ذخیره…" else "افزودن") }
         }
