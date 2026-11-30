@@ -28,7 +28,7 @@ const episodeInput = z.object({
   title: z.string().trim().min(1).max(200),
   synopsis: z.string().max(10000).optional(),
   duration_seconds: z.number().int().positive().max(86400).nullable().optional(),
-  stream_url: z.string().url().refine((value) => value.startsWith("https://"), "HTTPS is required").max(4096).nullable().optional(),
+  stream_url: z.string().max(4096).url().refine((value) => value.startsWith("https://"), "HTTPS is required").nullable().optional(),
   published: z.boolean().optional()
 });
 const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
