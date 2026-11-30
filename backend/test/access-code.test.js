@@ -33,6 +33,7 @@ test("access codes are bound to account, expire after seven days and are single-
 
   const wrongAccount = await call("/api/access-codes/redeem", secondUser.token, { code });
   assert.equal(wrongAccount.status, 400);
+  await wrongAccount.text();
 
   const redeemed = await call("/api/access-codes/redeem", firstUser.token, { code });
   assert.equal(redeemed.status, 200);
@@ -40,4 +41,5 @@ test("access codes are bound to account, expire after seven days and are single-
 
   const repeated = await call("/api/access-codes/redeem", firstUser.token, { code });
   assert.equal(repeated.status, 400);
+  await repeated.text();
 });
