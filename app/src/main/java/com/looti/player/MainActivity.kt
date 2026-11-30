@@ -81,7 +81,9 @@ private fun LootiApp() {
     var userToken by remember { mutableStateOf<String?>(null) }
     var username by remember { mutableStateOf<String?>(null) }
     var accessGranted by remember { mutableStateOf(false) }
-    var films by remember { mutableStateOf<List<Film>>(emptyList()) }\n    var seasons by remember { mutableStateOf<List<Season>>(emptyList()) }\n    var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
+    var films by remember { mutableStateOf<List<Film>>(emptyList()) }
+    var seasons by remember { mutableStateOf<List<Season>>(emptyList()) }
+    var episodes by remember { mutableStateOf<List<Episode>>(emptyList()) }
     var catalogLoading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
 
