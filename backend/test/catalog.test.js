@@ -1,12 +1,14 @@
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
+import { randomUUID } from "node:crypto";
 import { closeDatabase } from "../src/database.js";
 
 process.env.JWT_SECRET = "test-secret-with-more-than-thirty-two-characters";
 process.env.ADMIN_PASSWORD_HASH = bcrypt.hashSync("correct-admin-password-2026", 4);
 
 const { app } = await import("../src/server.js");
+const username = `catalog-user-${randomUUID().slice(0, 10)}`;
 
 test("catalog CRUD is restricted to admin sessions and stores a series hierarchy", async (t) => {
   const server = app.listen(0);
@@ -32,7 +34,7 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   });
 
   const registered = await post("/api/auth/register", {
-    username: "catalog-ordinary-user",
+    username,
     password: "ordinary-user-password-2026"
   });
   assert.equal(registered.status, 201);
@@ -80,7 +82,7 @@ test("catalog CRUD is restricted to admin sessions and stores a series hierarchy
   const catalog = await listed.json();
   assert.ok(catalog.items.some((entry) => entry.id === item.id));
   assert.ok(catalog.seasons.some((entry) => entry.id === season.id));
-  assert.ok(catalog.episodes.some((entry) => entry.id === episode.id));
+  assert.ok(catalog.episodes.some((entry) => entry.id === episode.id && entry.stream_url === "https://media.example.test/pilot.m3u8"));
 
   const updated = await patch(`/api/admin/catalog/${item.id}`, { published: true }, token);
   assert.equal(updated.status, 200);
