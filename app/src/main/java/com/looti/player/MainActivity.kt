@@ -429,6 +429,14 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
     var episodeNumber by remember { mutableStateOf("1") }
     var episodeTitle by remember { mutableStateOf("") }
     var episodeUrl by remember { mutableStateOf("") }
+    var editingSeasonId by remember { mutableStateOf<String?>(null) }
+    var editingSeasonNumber by remember { mutableStateOf("") }
+    var editingSeasonTitle by remember { mutableStateOf("") }
+    var editingEpisodeId by remember { mutableStateOf<String?>(null) }
+    var editingEpisodeNumber by remember { mutableStateOf("") }
+    var editingEpisodeTitle by remember { mutableStateOf("") }
+    var editingEpisodeUrl by remember { mutableStateOf("") }
+    var editingEpisodePublished by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf("movie") }
@@ -618,6 +626,20 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
                             seasonTitle = ""
                         }, modifier = Modifier.fillMaxWidth()) { Text("افزودن فصل") }
                     val relevantSeasons = seasonRows.filter { it.optString("series_id") == selectedSeriesId }
+                    relevantSeasons.forEach { season ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween) {
+                            Text("فصل " + season.optInt("season_number") + " • " + season.optString("title"),
+                                color = muted, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                editingSeasonId = season.optString("id")
+                                editingSeasonNumber = season.optInt("season_number").toString()
+                                editingSeasonTitle = season.optString("title")
+                            }, enabled = !saving) { Text("ویرایش") }
+                            TextButton(onClick = { mutateCatalog("DELETE", "/seasons/" + season.optString("id")) },
+                                enabled = !saving) { Text("حذف", color = MaterialTheme.colorScheme.error) }
+                        }
+                    }
                     var seasonMenu by remember { mutableStateOf(false) }
                     Box {
                         OutlinedButton(onClick = { seasonMenu = true }, modifier = Modifier.fillMaxWidth()) {
@@ -650,6 +672,19 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
                     episodeRows.filter { it.optString("season_id") == selectedSeasonId }.sortedBy { it.optInt("episode_number") }.forEach { episode ->
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                             Text("${episode.optInt("episode_number")}. ${episode.optString("title")}", color = Color.White, modifier = Modifier.weight(1f))
+                            TextButton(onClick = {
+                                editingEpisodeId = episode.optString("id")
+                                editingEpisodeNumber = episode.optInt("episode_number").toString()
+                                editingEpisodeTitle = episode.optString("title")
+                                editingEpisodeUrl = episode.optString("stream_url")
+                                editingEpisodePublished = episode.optBoolean("published")
+                            }, enabled = !saving) { Text("ویرایش") }
+                            TextButton(onClick = {
+                                mutateCatalog("PATCH", "/episodes/" + episode.optString("id"),
+                                    JSONObject().put("published", !episode.optBoolean("published")))
+                            }, enabled = !saving) {
+                                Text(if (episode.optBoolean("published")) "پیش‌نویس" else "انتشار")
+                            }
                             TextButton(onClick = { mutateCatalog("DELETE", "/episodes/" + episode.optString("id")) }, enabled = !saving) {
                                 Text("حذف", color = MaterialTheme.colorScheme.error)
                             }
@@ -662,6 +697,61 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
             Icon(Icons.Default.Refresh, null)
             Spacer(Modifier.width(8.dp))
             Text("به‌روزرسانی")
+        }
+
+        editingSeasonId?.let { id ->
+            AlertDialog(onDismissRequest = { editingSeasonId = null },
+                title = { Text("ویرایش فصل") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(editingSeasonNumber, { editingSeasonNumber = it.filter(Char::isDigit).take(4) },
+                            label = { Text("شماره فصل") }, singleLine = true)
+                        OutlinedTextField(editingSeasonTitle, { editingSeasonTitle = it },
+                            label = { Text("عنوان فصل") }, singleLine = true)
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !saving && editingSeasonNumber.toIntOrNull() != null,
+                        onClick = {
+                            mutateCatalog("PATCH", "/seasons/" + id,
+                                JSONObject().put("season_number", editingSeasonNumber.toInt())
+                                    .put("title", editingSeasonTitle.trim()))
+                            editingSeasonId = null
+                        }) { Text("ذخیره") }
+                },
+                dismissButton = { TextButton(onClick = { editingSeasonId = null }) { Text("انصراف") } }
+            )
+        }
+        editingEpisodeId?.let { id ->
+            AlertDialog(onDismissRequest = { editingEpisodeId = null },
+                title = { Text("ویرایش قسمت") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(editingEpisodeNumber, { editingEpisodeNumber = it.filter(Char::isDigit).take(5) },
+                            label = { Text("شماره قسمت") }, singleLine = true)
+                        OutlinedTextField(editingEpisodeTitle, { editingEpisodeTitle = it },
+                            label = { Text("عنوان قسمت") }, singleLine = true)
+                        OutlinedTextField(editingEpisodeUrl, { editingEpisodeUrl = it },
+                            label = { Text("نشانی پخش HTTPS") }, singleLine = true)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = editingEpisodePublished, onCheckedChange = { editingEpisodePublished = it })
+                            Text("انتشار قسمت")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(enabled = !saving && editingEpisodeNumber.toIntOrNull() != null &&
+                        editingEpisodeTitle.isNotBlank() && (editingEpisodeUrl.isBlank() || validHttpsBaseUrl(editingEpisodeUrl)),
+                        onClick = {
+                            val payload = JSONObject().put("episode_number", editingEpisodeNumber.toInt())
+                                .put("title", editingEpisodeTitle.trim()).put("published", editingEpisodePublished)
+                            payload.put("stream_url", editingEpisodeUrl.trim().ifBlank { JSONObject.NULL })
+                            mutateCatalog("PATCH", "/episodes/" + id, payload)
+                            editingEpisodeId = null
+                        }) { Text("ذخیره") }
+                },
+                dismissButton = { TextButton(onClick = { editingEpisodeId = null }) { Text("انصراف") } }
+            )
         }
     }
 }
