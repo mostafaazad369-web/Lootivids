@@ -43,6 +43,10 @@ npm start
 
 The API applies the versioned SQL migration at startup. `DATABASE_URL` is mandatory; production must use PostgreSQL. Set `DATABASE_SSL=true` when the database provider requires verified TLS. Configure `ADMIN_PASSWORD_HASH` as a bcrypt hash generated outside the Android app. Keep production secrets in the deployment secret manager.
 
+## Free hosting setup
+
+See [the Persian free-hosting guide](docs/FREE_HOSTING_FA.md). The repository includes a Render Blueprint (`render.yaml`) for a free Node.js API service; use Supabase Free PostgreSQL as the persistent database. A real Supabase connection string and deployed Render HTTPS URL must be configured by the repository owner before an installable APK is published. Free tiers may sleep or pause and are suitable for testing/light use, not guaranteed production uptime.
+
 ## Identity and release safety
 
 The repository contained no previous Android project, application ID or signing config. `com.looti.player` is provisional and must not be assumed to preserve a previous Play Store identity. Confirm the intended application ID and restore any existing signing key securely before release. Never commit keystores, passwords, bot tokens or API keys. No release signing configuration or release artifact is claimed by this scaffold.
