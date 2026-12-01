@@ -26,11 +26,11 @@ Active development branch: development/looti-player-rebuild
 - Database: PostgreSQL migrations `001_initial`, `002_media_catalog` and `003_movie_stream`; media hierarchy uses foreign keys, uniqueness constraints, publication flags and HTTPS-only episode stream URL validation.
 - Android admin: hidden password-gated dashboard supports creating films/series, publishing/unpublishing and deleting catalog entries. Season/episode management endpoints exist but their Android editor remains pending. The regular user interface no longer relies on bundled sample-film records.
 - Tests: Node built-in test runner covering signed token guards, access-code binding/single-use/expiry window, admin session role boundaries and account login after an API restart. CI provisions PostgreSQL 16 for these tests.
-- CI: GitHub Actions workflows for Android debug APK and backend tests.
+- CI: GitHub Actions workflows for Android debug APK and backend tests. The Android workflow now requires the repository Actions variable `LOOTI_API_BASE_URL` and refuses to publish a debug APK if it is absent or not HTTPS.
 
 ## Work completed in this development slice
 
-1. Configured the Android API origin through the Gradle property `lootiApiBaseUrl`; it is a non-secret endpoint setting, not a credential.
+1. Configured the Android API origin through the Gradle property `lootiApiBaseUrl`; it is a non-secret endpoint setting, not a credential. The Android auth screen now validates this setting before creating an HTTP request, preventing an empty-base-URL exception from closing the app. CI requires the HTTPS repository variable `LOOTI_API_BASE_URL`.
 2. Added an intentionally hidden admin entry gesture (long-press on the LOOTI wordmark). No admin link or management control is included in public navigation.
 3. Added a password prompt that sends the password only to the configured HTTPS backend endpoint `POST /api/admin/session`. No admin password is embedded in the APK.
 4. The management screen is entered only after a successful server response containing a signed token. The admin token expires after 30 minutes, is held in memory and discarded on logout, automatic lock or process termination.
@@ -55,7 +55,7 @@ Active development branch: development/looti-player-rebuild
 ## Build and test evidence
 
 - The earlier baseline commit `36414196caf4de4f793f76c41d3ca806887eea0e` has a successful Android debug workflow.
-- The backend workflow provisions PostgreSQL 16 and runs the API tests against it, including protected admin CRUD, public access-code gating and movie/episode stream-source visibility. The result for the latest commit must be checked before declaring this slice green.
+- The backend workflow provisions PostgreSQL 16 and runs the API tests against it, including protected admin CRUD, public access-code gating and movie/episode stream-source visibility. Commit `e0cf9587f5914d5e93cfba08a9962f74ab100c5d` passed both Android debug build and backend CI. The later auth guard and required-URL workflow changes are awaiting their own CI run.
 - No physical-device test, release build, release-signature verification, database integration test, or production security assessment has been performed.
 
 ## Required inputs / blockers
