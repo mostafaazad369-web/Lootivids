@@ -22,11 +22,13 @@ Android: Android Studio, JDK 17 and Android SDK 35. No Gradle wrapper is include
 gradle --no-daemon assembleDebug
 ```
 
-Set the HTTPS API origin at build time (do not put secrets here):
+Set the HTTPS API origin at build time (do not put secrets here). The value must point to a deployed, reachable Looti API; a placeholder URL is not usable:
 
 ```bash
 gradle -PlootiApiBaseUrl=https://api.your-domain.example assembleDebug
 ```
+
+The GitHub Actions Android workflow reads the repository Actions **variable** `LOOTI_API_BASE_URL` (not a secret). Add it under Settings → Secrets and variables → Actions → Variables before expecting an installable APK. The workflow intentionally stops without producing an APK when this HTTPS backend origin is missing or invalid.
 
 Backend requires PostgreSQL. Create a database, set the environment, then run:
 
