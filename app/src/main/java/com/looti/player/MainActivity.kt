@@ -445,6 +445,11 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
     var editingEpisodePublished by remember { mutableStateOf(false) }
     var title by remember { mutableStateOf("") }
     var streamUrl by remember { mutableStateOf("") }
+    var editingMediaId by remember { mutableStateOf<String?>(null) }
+    var editingMediaTitle by remember { mutableStateOf("") }
+    var editingMediaUrl by remember { mutableStateOf("") }
+    var editingMediaPublished by remember { mutableStateOf(false) }
+    var editingMediaIsMovie by remember { mutableStateOf(true) }
     var kind by remember { mutableStateOf("movie") }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -587,6 +592,13 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
                         Text(if (item.optString("kind") == "series") "سریال" else "فیلم", color = muted, fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             TextButton(onClick = {
+                                editingMediaId = item.optString("id")
+                                editingMediaTitle = item.optString("title")
+                                editingMediaUrl = item.optString("stream_url")
+                                editingMediaPublished = item.optBoolean("published")
+                                editingMediaIsMovie = item.optString("kind") == "movie"
+                            }, enabled = !saving) { Text("ویرایش لینک") }
+                            TextButton(onClick = {
                                 mutateCatalog(
                                     "PATCH", "/" + item.optString("id"),
                                     JSONObject().put("published", !item.optBoolean("published"))
@@ -703,6 +715,51 @@ private fun AdminDashboard(token: String, onLogout: () -> Unit) {
             Icon(Icons.Default.Refresh, null)
             Spacer(Modifier.width(8.dp))
             Text("به‌روزرسانی")
+        }
+
+        editingMediaId?.let { id ->
+            AlertDialog(
+                onDismissRequest = { if (!saving) editingMediaId = null },
+                title = { Text(if (editingMediaIsMovie) "ویرایش فیلم و لینک مستقیم" else "ویرایش سریال") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            editingMediaTitle, { editingMediaTitle = it },
+                            label = { Text("عنوان") }, singleLine = true
+                        )
+                        if (editingMediaIsMovie) {
+                            OutlinedTextField(
+                                editingMediaUrl, { editingMediaUrl = it },
+                                label = { Text("لینک مستقیم HTTPS (MP4 / M3U8 / MPD)") },
+                                singleLine = true
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = editingMediaPublished, onCheckedChange = { editingMediaPublished = it })
+                            Text("نمایش در اپلیکیشن")
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(
+                        enabled = !saving && editingMediaTitle.isNotBlank() &&
+                            (!editingMediaIsMovie || editingMediaUrl.isBlank() || validHttpsBaseUrl(editingMediaUrl)),
+                        onClick = {
+                            val payload = JSONObject()
+                                .put("title", editingMediaTitle.trim())
+                                .put("published", editingMediaPublished)
+                            if (editingMediaIsMovie) {
+                                payload.put("stream_url", editingMediaUrl.trim().ifBlank { JSONObject.NULL })
+                            }
+                            mutateCatalog("PATCH", "/" + id, payload)
+                            editingMediaId = null
+                        }
+                    ) { Text("ذخیره") }
+                },
+                dismissButton = {
+                    TextButton(onClick = { editingMediaId = null }, enabled = !saving) { Text("انصراف") }
+                }
+            )
         }
 
         editingSeasonId?.let { id ->
