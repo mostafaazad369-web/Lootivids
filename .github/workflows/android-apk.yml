@@ -29,22 +29,26 @@ jobs:
         with:
           gradle-version: '8.9'
       - name: Validate backend URL
+        id: backend
         env:
           LOOTI_API_BASE_URL: ${{ vars.LOOTI_API_BASE_URL }}
         run: |
-          if [ -z "$LOOTI_API_BASE_URL" ]; then
-            echo "Set the repository Actions variable LOOTI_API_BASE_URL to the deployed HTTPS API origin."
-            exit 1
+          if [[ "$LOOTI_API_BASE_URL" =~ ^https://[^/]+$ ]]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Set repository Actions variable LOOTI_API_BASE_URL to the deployed HTTPS API origin. This run will compile-check only and will not publish an installable APK."
           fi
-          case "$LOOTI_API_BASE_URL" in
-            https://*) ;;
-            *) echo "LOOTI_API_BASE_URL must use HTTPS."; exit 1 ;;
-          esac
       - name: Build debug APK
         env:
           LOOTI_API_BASE_URL: ${{ vars.LOOTI_API_BASE_URL }}
-        run: gradle --no-daemon "-PlootiApiBaseUrl=$LOOTI_API_BASE_URL" assembleDebug
+          API_CONFIGURED: ${{ steps.backend.outputs.configured }}
+        run: |
+          API_URL="$LOOTI_API_BASE_URL"
+          if [ "$API_CONFIGURED" != "true" ]; then API_URL="https://api.invalid"; fi
+          gradle --no-daemon "-PlootiApiBaseUrl=$API_URL" assembleDebug
       - name: Upload installable APK
+        if: ${{ steps.backend.outputs.configured == 'true' }}
         uses: actions/upload-artifact@v4
         with:
           name: looti-player-debug-apk
