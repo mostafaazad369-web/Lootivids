@@ -821,8 +821,20 @@ private fun PlayerDialog(title: String, streamUrl: String, onDismiss: () -> Unit
                 val uri = runCatching { Uri.parse(streamUrl) }.getOrNull()
                 if (uri == null || uri.scheme != "https" || uri.host.isNullOrBlank()) error = "نشانی پخش امن معتبر نیست."
                 else runCatching {
-                    player.setMediaItem(MediaItem.fromUri(uri)); player.prepare(); player.playWhenReady = true
-                }.onFailure { error = "آماده‌سازی پخش انجام نشد؛ منبع را بررسی کنید." }
+                    // Explicit MIME types keep HLS/DASH detection reliable for signed URLs
+                    // whose query strings contain tokens or extension-like parameters.
+                    val path = uri.path.orEmpty().lowercase()
+                    val mediaItem = when {
+                        path.endsWith(".m3u8") -> MediaItem.Builder().setUri(uri)
+                            .setMimeType("application/x-mpegURL").build()
+                        path.endsWith(".mpd") -> MediaItem.Builder().setUri(uri)
+                            .setMimeType("application/dash+xml").build()
+                        else -> MediaItem.fromUri(uri) // MP4 and other progressive media
+                    }
+                    player.setMediaItem(mediaItem)
+                    player.prepare()
+                    player.playWhenReady = true
+                }.onFailure { error = "آماده‌سازی پخش انجام نشد؛ لینک مستقیم یا فرمت منبع پشتیبانی نمی‌شود." }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
         }
