@@ -4,6 +4,8 @@ Persian-first Android media player and API, built inside the existing Lootivids 
 
 ## Current implementation slice
 
+- Direct-link playback: movie/episode URLs are stored as metadata only (no video upload or video storage on Looti hosting). The Android player supports progressive MP4-style sources, HLS (`.m3u8`) and MPEG-DASH (`.mpd`) when the source permits direct playback.
+
 - Kotlin + Jetpack Compose Android scaffold with Persian RTL interface and black/purple theme.
 - Media3 ExoPlayer dependency and a direct HTTPS/HLS playback entry point for authorized sources.
 - Express API scaffold: user registration/login, signed sessions, server-verified admin password session, admin-only overview and seven-day access-code issuance.
