@@ -290,6 +290,10 @@ private fun UserAccountPanel(
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password))
             error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             Button(enabled = !busy && username.trim().length >= 3 && password.length >= 8, onClick = {
+                if (!validHttpsBaseUrl(BuildConfig.API_BASE_URL)) {
+                    error = "نشانی امن سرور تنظیم نشده است؛ امکان ثبت‌نام یا ورود وجود ندارد."
+                    return@Button
+                }
                 busy = true; error = null
                 val route = if (registerMode) "/api/auth/register" else "/api/auth/login"
                 val body = JSONObject().put("username", username.trim()).put("password", password)
