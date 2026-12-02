@@ -11,6 +11,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -293,7 +295,7 @@ private fun AdminEditorDialog(initialCatalog: String, onDismiss: () -> Unit, onO
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(12.dp)
-            .background(surface, RoundedCornerShape(20.dp)).padding(16.dp),
+            .background(surface, RoundedCornerShape(20.dp)).padding(16.dp).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
@@ -396,7 +398,6 @@ private fun AdminEditorDialog(initialCatalog: String, onDismiss: () -> Unit, onO
             notice?.let { Text(it, color = Color(0xFF75D69A), fontSize = 12.sp) }
             failure?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
             Text("برای انتشار، ابتدا JSON کپی می‌شود؛ سپس فایل GitHub را باز کن، محتوای قبلی را جایگزین و Commit changes را بزن.", color = muted, fontSize = 11.sp)
-            Spacer(Modifier.weight(1f))
             Button(enabled = draft.isNotBlank(), onClick = {
                 clipboard.setText(AnnotatedString(draft))
                 onOpenGitHub()
@@ -413,8 +414,8 @@ private fun AdminEditorDialog(initialCatalog: String, onDismiss: () -> Unit, onO
 private fun PlayerDialog(title: String, streamUrl: String, onDismiss: () -> Unit) {
     val context = LocalContext.current
     var error by remember { mutableStateOf<String?>(null) }
-    val player = remember { ExoPlayer.Builder(context).build().apply { playWhenReady = false } }
-    DisposableEffect(player) { onDispose { player.release() } }
+    val exoPlayer = remember { ExoPlayer.Builder(context).build().apply { playWhenReady = false } }
+    DisposableEffect(exoPlayer) { onDispose { exoPlayer.release() } }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Column(Modifier.fillMaxWidth().fillMaxHeight(.92f).padding(12.dp)
             .background(surface, RoundedCornerShape(22.dp)).padding(16.dp),
@@ -425,11 +426,11 @@ private fun PlayerDialog(title: String, streamUrl: String, onDismiss: () -> Unit
             }
             AndroidView(factory = { viewContext ->
                 PlayerView(viewContext).apply {
-                    player = this@PlayerDialog.run { player }
+                    this.player = exoPlayer
                     useController = true
                     setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 }
-            }, update = { it.player = player },
+            }, update = { it.player = exoPlayer },
                 modifier = Modifier.fillMaxWidth().weight(1f).background(Color.Black, RoundedCornerShape(12.dp)))
             LaunchedEffect(streamUrl) {
                 val uri = runCatching { Uri.parse(streamUrl) }.getOrNull()
@@ -442,9 +443,9 @@ private fun PlayerDialog(title: String, streamUrl: String, onDismiss: () -> Unit
                         path.endsWith(".mpd") -> MediaItem.Builder().setUri(uri).setMimeType("application/dash+xml").build()
                         else -> MediaItem.fromUri(uri)
                     }
-                    player.setMediaItem(item)
-                    player.prepare()
-                    player.playWhenReady = true
+                    exoPlayer.setMediaItem(item)
+                    exoPlayer.prepare()
+                    exoPlayer.playWhenReady = true
                 }.onFailure { error = "آماده‌سازی پخش انجام نشد؛ لینک مستقیم یا فرمت منبع پشتیبانی نمی‌شود." }
             }
             error?.let { Text(it, color = MaterialTheme.colorScheme.error, fontSize = 12.sp) }
