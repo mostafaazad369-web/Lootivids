@@ -3,8 +3,6 @@ plugins {
  id("org.jetbrains.kotlin.android")
  id("org.jetbrains.kotlin.plugin.compose")
 }
-val configuredApiBaseUrl = providers.gradleProperty("lootiApiBaseUrl").orElse("").get()
-    .replace("\\", "\\\\").replace("\"", "\\\"")
 android {
  namespace = "com.looti.player"
  compileSdk = 35
@@ -14,9 +12,8 @@ android {
   targetSdk = 35
   versionCode = 1
   versionName = "1.0.0"
-  buildConfigField("String", "API_BASE_URL", "\"$configuredApiBaseUrl\"")
  }
- buildFeatures { compose = true; buildConfig = true }
+ buildFeatures { compose = true }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
  kotlinOptions { jvmTarget = "17" }
 }
