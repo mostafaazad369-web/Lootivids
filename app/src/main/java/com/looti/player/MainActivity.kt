@@ -78,6 +78,7 @@ private data class Episode(val id: String, val seasonId: String, val number: Int
 
 @Composable
 private fun LootiApp() {
+    val context = LocalContext.current
     var tab by remember { mutableStateOf("خانه") }
     var search by remember { mutableStateOf("") }
     var selected by remember { mutableStateOf<Film?>(null) }
@@ -202,7 +203,7 @@ private fun LootiApp() {
                     onDismiss = { showAdminEditor = false },
                     onOpenGitHub = {
                         val intent = Intent(Intent.ACTION_VIEW, Uri.parse(CATALOG_EDIT_URL))
-                        startActivity(intent)
+                        context.startActivity(intent)
                     }
                 )
             }
