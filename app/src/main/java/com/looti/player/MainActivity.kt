@@ -59,6 +59,7 @@ private val apiClient = OkHttpClient.Builder()
     .readTimeout(10, TimeUnit.SECONDS)
     .build()
 private val mainHandler = Handler(Looper.getMainLooper())
+private const val STATIC_CATALOG_URL = "https://raw.githubusercontent.com/mostafaazad369-web/Lootivids/development/looti-player-rebuild/catalog/catalog.json"
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -87,58 +88,52 @@ private fun LootiApp() {
     var catalogLoading by remember { mutableStateOf(false) }
     var catalogError by remember { mutableStateOf<String?>(null) }
 
-    fun refreshCatalog(token: String) {
+    fun refreshCatalog() {
         catalogLoading = true
-        val request = Request.Builder().url(BuildConfig.API_BASE_URL.trimEnd('/') + "/api/catalog")
-            .header("Authorization", "Bearer $token").get().build()
+        val request = Request.Builder().url(STATIC_CATALOG_URL).get().build()
         apiClient.newCall(request).enqueue(object : Callback {
             override fun onFailure(call: Call, e: IOException) {
-                mainHandler.post { catalogLoading = false; catalogError = "ارتباط با فهرست محتوا برقرار نشد." }
+                mainHandler.post { catalogLoading = false; catalogError = "دریافت فهرست عمومی ممکن نشد؛ اتصال اینترنت را بررسی کنید." }
             }
             override fun onResponse(call: Call, response: Response) {
                 val status = response.code
                 val payload = response.use { it.body?.string().orEmpty() }
                 mainHandler.post {
                     catalogLoading = false
-                    when (status) {
-                        403 -> { accessGranted = false; films = emptyList(); catalogError = null }
-                        401 -> { userToken = null; username = null; accessGranted = false; films = emptyList(); catalogError = "نشست شما پایان یافته است؛ دوباره وارد شوید." }
-                        in 200..299 -> {
-                            val items = runCatching { JSONObject(payload).optJSONArray("items") }.getOrNull()
-                            films = if (items == null) emptyList() else (0 until items.length()).mapNotNull { i ->
-                                items.optJSONObject(i)?.let { item ->
-                                    val stream = item.optString("stream_url").takeIf { it.startsWith("https://") }
-                                    Film(item.optString("id"), item.optString("title"), item.optString("kind"),
-                                        item.optInt("release_year").takeIf { it > 0 }?.toString() ?: "", stream)
-                                }
+                    if (status !in 200..299) catalogError = "فهرست محتوا در دسترس نیست."
+                    else runCatching {
+                        val root = JSONObject(payload)
+                        val items = root.optJSONArray("items")
+                        films = if (items == null) emptyList() else (0 until items.length()).mapNotNull { i ->
+                            items.optJSONObject(i)?.takeIf { it.optBoolean("published", true) }?.let { item ->
+                                val stream = item.optString("stream_url").takeIf { it.startsWith("https://") }
+                                Film(item.optString("id"), item.optString("title"), item.optString("kind"),
+                                    item.optInt("release_year").takeIf { it > 0 }?.toString() ?: "", stream)
                             }
-                            val seasonRows = runCatching { JSONObject(payload).optJSONArray("seasons") }.getOrNull()
-                            seasons = if (seasonRows == null) emptyList() else (0 until seasonRows.length()).mapNotNull { i ->
-                                seasonRows.optJSONObject(i)?.let { row ->
-                                    Season(row.optString("id"), row.optString("series_id"), row.optInt("season_number"), row.optString("title"))
-                                }
-                            }
-                            val episodeRows = runCatching { JSONObject(payload).optJSONArray("episodes") }.getOrNull()
-                            episodes = if (episodeRows == null) emptyList() else (0 until episodeRows.length()).mapNotNull { i ->
-                                episodeRows.optJSONObject(i)?.let { row ->
-                                    Episode(row.optString("id"), row.optString("season_id"), row.optInt("episode_number"),
-                                        row.optString("title"), row.optInt("duration_seconds").takeIf { it > 0 },
-                                        row.optString("stream_url").takeIf { it.startsWith("https://") })
-                                }
-                            }
-                            accessGranted = true; catalogError = null
                         }
-                        else -> catalogError = "دریافت کاتالوگ با خطا روبه‌رو شد."
-                    }
+                        val seasonRows = root.optJSONArray("seasons")
+                        seasons = if (seasonRows == null) emptyList() else (0 until seasonRows.length()).mapNotNull { i ->
+                            seasonRows.optJSONObject(i)?.let { row ->
+                                Season(row.optString("id"), row.optString("series_id"), row.optInt("season_number"), row.optString("title"))
+                            }
+                        }
+                        val episodeRows = root.optJSONArray("episodes")
+                        episodes = if (episodeRows == null) emptyList() else (0 until episodeRows.length()).mapNotNull { i ->
+                            episodeRows.optJSONObject(i)?.takeIf { it.optBoolean("published", true) }?.let { row ->
+                                Episode(row.optString("id"), row.optString("season_id"), row.optInt("episode_number"),
+                                    row.optString("title"), row.optInt("duration_seconds").takeIf { it > 0 },
+                                    row.optString("stream_url").takeIf { it.startsWith("https://") })
+                            }
+                        }
+                        accessGranted = true
+                        catalogError = null
+                    }.onFailure { catalogError = "ساختار فایل کاتالوگ معتبر نیست." }
                 }
             }
         })
     }
 
-    LaunchedEffect(userToken) {
-        val token = userToken
-        if (token != null) refreshCatalog(token) else { films = emptyList(); accessGranted = false }
-    }
+    LaunchedEffect(Unit) { refreshCatalog() }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = purple, background = bg, surface = surface)) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -148,7 +143,7 @@ private fun LootiApp() {
                 Scaffold(containerColor = bg, bottomBar = {
                     NavigationBar(containerColor = surface) {
                         listOf("خانه" to Icons.Default.Home, "جستجو" to Icons.Default.Search,
-                            "کتابخانه" to Icons.Default.Bookmarks, "حساب" to Icons.Default.Person).forEach { (label, icon) ->
+                            "کتابخانه" to Icons.Default.Bookmarks).forEach { (label, icon) ->
                             NavigationBarItem(selected = tab == label, onClick = { tab = label },
                                 icon = { Icon(icon, null) }, label = { Text(label) })
                         }
@@ -161,7 +156,7 @@ private fun LootiApp() {
                                 Text("LOOTI", color = purple, fontSize = 27.sp, fontWeight = FontWeight.Black, letterSpacing = 3.sp)
                                 Text("دنیای تماشای تو", color = muted, fontSize = 12.sp)
                             }
-                            IconButton(onClick = { userToken?.let(::refreshCatalog) }) {
+                            IconButton(onClick = { refreshCatalog() }) {
                                 Icon(Icons.Default.Refresh, null, tint = Color.White)
                             }
                         }
@@ -174,7 +169,7 @@ private fun LootiApp() {
                             if (tab == "جستجو") OutlinedTextField(search, { search = it },
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                                 placeholder = { Text("نام فیلم یا سریال…") }, singleLine = true)
-                            if (userToken == null || !accessGranted) {
+                            if (false) {
                                 Card(Modifier.fillMaxWidth().padding(16.dp), colors = CardDefaults.cardColors(containerColor = surface)) {
                                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("برای تماشای محتوای لوتی وارد حساب شوید", color = Color.White, fontWeight = FontWeight.Bold)
@@ -209,11 +204,24 @@ private fun LootiApp() {
                         }
                     }
                 }
-                if (showAdminLogin) AdminLoginDialog(BuildConfig.API_BASE_URL,
-                    onDismiss = { showAdminLogin = false },
-                    onAuthenticated = { token -> adminToken = token; showAdminLogin = false })
+                if (showAdminLogin) {
+                    val context = LocalContext.current
+                    AlertDialog(
+                        onDismissRequest = { showAdminLogin = false },
+                        title = { Text("مدیریت کاتالوگ") },
+                        text = { Text("برای افزودن یا ویرایش لینک‌ها، فایل عمومی کاتالوگ را در GitHub ویرایش کنید. این روش هیچ سرور یا دیتابیسی لازم ندارد.") },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                    Uri.parse("https://github.com/mostafaazad369-web/Lootivids/edit/development/looti-player-rebuild/catalog/catalog.json")))
+                                showAdminLogin = false
+                            }) { Text("ویرایش کاتالوگ") }
+                        },
+                        dismissButton = { TextButton(onClick = { showAdminLogin = false }) { Text("بستن") } }
+                    )
+                }
                 selected?.let { film ->
-                    if ((film.type == "movie" || film.type == "episode") && film.streamUrl != null && userToken != null && accessGranted)
+                    if ((film.type == "movie" || film.type == "episode") && film.streamUrl != null)
                         PlayerDialog(film.title, film.streamUrl, onDismiss = { selected = null })
                     else if (film.type == "series") {
                         SeriesDialog(film, seasons.filter { it.seriesId == film.id }, episodes,
